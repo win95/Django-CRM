@@ -1,15 +1,25 @@
-# crm_lark
+# crm_lark / Django-CRM fork (win95)
 
-BottleCRM (Django-CRM) + **Lark** integration. Release 1: one-way **Lead / Opportunity → Lark Base**, optional **deal won/lost** group notify.
+BottleCRM + **Lark** (R1) + **Claude agent employee** (task webhook).
 
-Upstream product: [Django-CRM/Django-CRM](https://github.com/Django-CRM/Django-CRM) (MIT).
+Upstream: [Django-CRM/Django-CRM](https://github.com/Django-CRM/Django-CRM) (MIT).
 
-This repository is a **fork** of BottleCRM with the `backend/lark_bridge/` Django app for Release 1.
+## Apps
 
-See **[docs/RELEASE_1.md](docs/RELEASE_1.md)** for feature freeze and **[docs/INSTALL.md](docs/INSTALL.md)** to wire the app.
+| App | Path | Role |
+|-----|------|------|
+| `lark_bridge` | `backend/lark_bridge/` | Lead/Deal → Lark Base, deal won/lost notify |
+| `agent_bridge` | `backend/agent_bridge/` | Task assigned to AI user → Claude → write back to CRM |
 
-## Release 1 scope
+## Docs
 
-**In:** lead/deal upsert to Lark Base by `BottleCRM_ID`, HMAC webhook verify, Celery worker, won/lost group text.
+- [docs/RELEASE_1.md](docs/RELEASE_1.md) — Lark R1 freeze
+- [docs/INSTALL.md](docs/INSTALL.md) — Lark install
+- [docs/AGENT_EMPLOYEE.md](docs/AGENT_EMPLOYEE.md) — Claude employee design
+- [docs/INSTALL_AGENT.md](docs/INSTALL_AGENT.md) — agent_bridge wire-up
 
-**Out:** Form → Lead, Approval, two-way stage sync.
+## Endpoints
+
+- `POST /api/lark-bridge/webhook/`
+- `POST /api/agent-bridge/webhook/`
+- `GET  /api/agent-bridge/health/`
