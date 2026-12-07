@@ -1,55 +1,37 @@
 from django.conf import settings
 from django.contrib import admin
-from django.contrib.auth import views
 from django.urls import include, path, register_converter
-from django.urls import re_path as url
-from django.views.generic import TemplateView
-from drf_spectacular.plumbing import DJANGO_PATH_CONVERTER_MAPPING
-from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.views import (
     SpectacularAPIView,
     SpectacularRedocView,
     SpectacularSwaggerView,
 )
 
-from common.converters import UUIDLikeConverter
+from common.converter import UUIDConverter
+from common.views import LoginView, google_login, google_login_mobile
+from common.views.auth_views import LogoutView as views  # noqa: F401 — used below
+from common import views as common_views
 
-# Registered on the root URLconf so every app's `<uid:...>` segment resolves.
-# See common/converters.py for why this exists and why it is not `<uuid:...>`.
-register_converter(UUIDLikeConverter, "uid")
-
-# drf-spectacular maps a converter name to an OpenAPI type; an unknown one
-# falls back to a bare string. Without this the published schema would describe
-# 165 id path parameters as untyped strings, which is what `<str:pk>` gave us
-# and is less than the route now guarantees.
-DJANGO_PATH_CONVERTER_MAPPING["uid"] = OpenApiTypes.UUID
+register_converter(UUIDConverter, "uuid")
 
 app_name = "crm"
 
 urlpatterns = [
-    url(
-        r"^healthz/$",
-        TemplateView.as_view(template_name="healthz.html"),
-        name="healthz",
-    ),
+    path("auth/google/", google_login, name="google_login"),
+    path("auth/google-mobile/", google_login_mobile, name="google_login_mobile"),
+    path("auth/login/", LoginView.as_view(), name="login"),
     path("api/", include("common.app_urls", namespace="common_urls")),
     path(
         "api/interactions/",
         include("interactions.urls", namespace="api_interactions"),
     ),
-    # Public help center (anonymous, opt-in per org). Mounted before the
-    # invoice routes that share the /api/public/ root. The org comes from the
-    # slug and the RLS context is set from it before any org-scoped read; see
-    # cases/help_center_views.py.
+    # Public help-center. Anonymous on purpose: the catalogue is the product.
     path(
         "api/public/help/", include("cases.help_center_urls", namespace="public_help")
     ),
-    # Public portal endpoints (no auth required)
     path("api/public/", include("invoices.public_urls", namespace="public_invoices")),
-    # Public web form endpoints (issue #634). Anonymous by design: an embedded
-    # form on a customer's website carries no credential at all. Unlike the
-    # invoice and estimate routes above, these take the org from the first path
-    # segment and set the RLS context from it before touching any org-scoped
+    # Public web-form submit. Anonymous: a visitor holds a key, not a session.
+    # The view resolves the org from the form id before touching any org-scoped
     # table, so they read correctly under a non-superuser role.
     path(
         "api/public/forms/",
@@ -69,6 +51,9 @@ urlpatterns = [
     path(
         "logout/", views.LogoutView.as_view(), {"next_page": "/login/"}, name="logout"
     ),
+    # crm_lark: Lark Base sync + Claude agent employee
+    path("api/lark-bridge/", include("lark_bridge.urls")),
+    path("api/agent-bridge/", include("agent_bridge.urls")),
     path("admin/", admin.site.urls),
     path("schema/", SpectacularAPIView.as_view(), name="schema"),
     # Optional UI:
