@@ -753,3 +753,7 @@ GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "")
 # in-app notifications still work. Only phones built with the same Firebase
 # project receive them; see docs/features/lead-alerts.md.
 FCM_SERVICE_ACCOUNT_FILE = os.environ.get("FCM_SERVICE_ACCOUNT_FILE", "").strip()
+
+# crm_lark: register lark_bridge + agent_bridge (see docs/SETTINGS_WIRE.md)
+from crm.settings_crm_lark import attach_crm_lark
+attach_crm_lark(globals())

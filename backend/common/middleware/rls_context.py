@@ -157,6 +157,14 @@ class RequireOrgContext:
         "/healthz/",
         "/api/packs/",
         "/api/auth/logout/",
+        # crm_lark bridges. Health probes are anonymous, and the webhooks are
+        # POSTed by BottleCRM / Lark with a signature instead of a session, so
+        # there is no org claim to require. The bridge tables carry no RLS
+        # policy. Exact match so nothing else under these prefixes inherits it.
+        "/api/agent-bridge/health/",
+        "/api/agent-bridge/webhook/",
+        "/api/lark-bridge/health/",
+        "/api/lark-bridge/webhook/",
     ]
 
     # Routes exempt by their resolved, namespaced URL name, for an anonymous
