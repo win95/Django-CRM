@@ -6,8 +6,10 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.authentication import JWTAuthentication
+from rest_framework_simplejwt.tokens import Token
 
 from common import serializer, swagger_params
+from common.lookups import active_memberships
 from common.models import Org, Profile
 from common.permissions import is_org_admin, may_configure
 from common.serializer import (
@@ -101,7 +103,9 @@ class OrgProfileCreateView(APIView):
                 {"error": True, "errors": "An app member cannot create an org."},
                 status=status.HTTP_403_FORBIDDEN,
             )
-        serializer = self.serializer_class(data=request.data)
+        serializer = self.serializer_class(
+            data=request.data, context={"request": request}
+        )
         if serializer.is_valid():
             org_obj = serializer.save(
                 signup_source=clean_signup_source(
@@ -158,11 +162,12 @@ class OrgProfileCreateView(APIView):
     )
     def get(self, request, format=None):
         """
-        here we are passing profile list of the user, where org details also included
+        The caller's memberships. A signed-in person gets every org they belong
+        to; an API token or organization key gets only the org it was made for.
         """
-        profile_list = Profile.objects.filter(user=request.user).select_related(
-            "org", "user"
-        )
+        profile_list = active_memberships(request.user).select_related("org", "user")
+        if not isinstance(request.auth, Token):
+            profile_list = profile_list.filter(org=request.profile.org)
         serializer = ShowOrganizationListSerializer(profile_list, many=True)
         return Response(
             {
@@ -392,7 +397,7 @@ class OrgApiKeyView(APIView):
 
 class OwnProfileSerializer(ProfileSerializer):
     """Response-only: `ProfileView`'s profile, which also names the caller's
-    teams and their lead alert switches.
+    teams and their alert switches.
 
     The teams are not on the shared `ProfileSerializer` (nested into many
     records), which keeps the extra query and the wider output on this one
@@ -407,6 +412,10 @@ class OwnProfileSerializer(ProfileSerializer):
             "teams",
             "lead_alerts_email",
             "lead_alerts_push",
+            "task_alerts_push",
+            "ticket_alerts_push",
+            "estimate_alerts_push",
+            "daily_email",
         )
         read_only_fields = fields
 
@@ -463,7 +472,7 @@ class ProfileView(APIView):
             )
 
         # Validate through a serializer that names ONLY phone, name and the
-        # lead alert switches. A bad phone is now a clean 400 (the old code
+        # alert switches. A bad phone is now a clean 400 (the old code
         # wrote request.data straight to the column), and, more importantly,
         # role/org/access flags are not fields here, so no request body can
         # escalate a profile through this self-edit door. See
@@ -473,7 +482,17 @@ class ProfileView(APIView):
         data = update.validated_data
 
         own = [
-            f for f in ("phone", "lead_alerts_email", "lead_alerts_push") if f in data
+            f
+            for f in (
+                "phone",
+                "lead_alerts_email",
+                "lead_alerts_push",
+                "task_alerts_push",
+                "ticket_alerts_push",
+                "estimate_alerts_push",
+                "daily_email",
+            )
+            if f in data
         ]
         if own:
             for field in own:

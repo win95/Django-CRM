@@ -10,9 +10,9 @@
    * Three states the model permits and the form does not warn about, all
    * flagged on the row here. See `./matching.js`, which owns the rules:
    *
-   * - approver_role MANAGER with no named approvers. Profile.role is only
-   *   ADMIN or USER, so the rule matches nobody and what it gates can never be
-   *   closed by anyone.
+   * - approver_role MANAGER with no named approvers. A manager clears only the
+   *   tickets of people in their teams, so one outside every manager's team
+   *   can never be closed by anyone.
    * - Two active rules with identical conditions. Only one rule gates a given
    *   ticket, and among equals the newest takes every case, so the older is
    *   dead however live it looks.
@@ -26,7 +26,7 @@
    * flagged "any admin, including the requester" as a hole; the view has since
    * closed it, so the warning is gone.
    */
-  import { enhance } from '$app/forms';
+  import { enhance } from '#lib/enhance.js';
   import PageHeader from '#lib/v2/components/PageHeader.svelte';
   import SettingsCrumb from '#lib/v2/components/SettingsCrumb.svelte';
   import Pill from '#lib/v2/components/Pill.svelte';
@@ -37,7 +37,7 @@
   import { missingOptions, missingOption, inactiveOptionLabel } from '#lib/v2/pickers.js';
   import {
     approverSentence,
-    clearableByNobody,
+    onlyManagersClear,
     ruleMatchSentence,
     shadowedRuleIds,
     shadowedBy
@@ -53,14 +53,6 @@
   // the same string for both, and no other v2 page reads either list.
   const MATCH_PRIORITIES = ['Low', 'Normal', 'High', 'Urgent'];
   const MATCH_CASE_TYPES = ['Question', 'Incident', 'Problem'];
-
-  // `ROLE_LABEL` covers `Profile.role` (ADMIN/USER), not the approver-role
-  // vocabulary this form offers (ADMIN/MANAGER). MANAGER is not a real
-  // `Profile.role` value (see the module docstring), so it has no entry in
-  // that map and would render as `undefined`. Labelled here instead.
-  function approverRoleLabel(role: string) {
-    return role === 'MANAGER' ? 'Manager' : (ROLE_LABEL[role] ?? role);
-  }
 
   // `null` when the panel is closed, `'new'` when adding, or the rule object
   // when editing that row. One panel, two modes, so two rows can never be
@@ -147,7 +139,7 @@
                   value={role}
                   selected={current === 'new' ? role === 'ADMIN' : current.approver_role === role}
                 >
-                  {approverRoleLabel(role)}
+                  {ROLE_LABEL[role]}
                 </option>
               {/each}
             </select>
@@ -167,9 +159,9 @@
                    one the browser submits nothing for it and saving an
                    unrelated field would drop the approver silently. -->
               {#each missingApprovers as a (a.id)}
-                <option value={a.id} selected
-                  >{data.options_failed ? a.email : inactiveOptionLabel(a.email)}</option
-                >
+                <option value={a.id} selected>
+                  {data.options_failed ? a.email : inactiveOptionLabel(a.email)}
+                </option>
               {/each}
               {#each data.people as p (p.id)}
                 <option
@@ -289,37 +281,39 @@
     <!-- The list reads as cumulative and is not. Worth one line above it,
          since every row below describes a gate and only one of them is ever
          the gate for a given ticket. -->
-    <p class="v2-sub" style="font-size:11.5px;margin:0 0 10px">
+    <p class="v2-sub" style="font-size:var(--v2-text-xs);margin:0 0 10px">
       A ticket is gated by one rule, the most specific that matches it. The others are fallbacks for
       the tickets it misses.
     </p>
     <div style="display:flex;flex-direction:column;gap:9px">
       {#each rules as r (r.id)}
         {@const beatenBy = shadowed.has(r.id) ? shadowedBy(r, rules) : null}
-        <div class="v2-card" style="padding:14px 16px;opacity:{r.is_active ? 1 : 0.62}">
-          <div style="display:flex;gap:11px;align-items:flex-start">
-            <div style="flex:1;min-width:0">
+        <div class="v2-card" style="padding:14px 16px" class:v2-off={!r.is_active}>
+          <div style="display:flex;flex-wrap:wrap;gap:11px;align-items:flex-start">
+            <div style="flex:1 1 220px;min-width:0">
               <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-                <b style="font-size:13.5px">{r.name}</b>
+                <b style="font-size:var(--v2-text-md)">{r.name}</b>
                 {#if !r.is_active}<Pill tone="slate">Off</Pill>{/if}
-                {#if clearableByNobody(r)}<Pill tone="rust">Nobody can clear</Pill>{/if}
+                {#if onlyManagersClear(r)}<Pill tone="clay">Team managers only</Pill>{/if}
                 {#if beatenBy}<Pill tone="rust">Never runs</Pill>{/if}
               </div>
 
-              <div class="v2-sub" style="font-size:12.5px;margin-top:5px;white-space:normal">
+              <div
+                class="v2-sub"
+                style="font-size:var(--v2-text-sm);margin-top:5px;white-space:normal"
+              >
                 <b style="font-weight:600;color:var(--v2-ink)">Gates</b>
                 {ruleMatchSentence(r)}
                 <b style="font-weight:600;color:var(--v2-ink)">→</b>
                 cleared by {approverSentence(r)}
               </div>
 
-              {#if clearableByNobody(r)}
+              {#if onlyManagersClear(r)}
                 <div class="v2-rule-flag">
                   <TriangleAlert size={14} style="color:var(--v2-rust);flex:none" />
                   <span>
-                    This organisation has admins and members. There is no manager role. With no
-                    named approvers, the first ticket this gates cannot be closed by anyone. Name
-                    approvers, or set it to admin.
+                    A manager clears only the tickets of people in their own teams. Name approvers
+                    too, or a ticket outside every manager’s team can be closed by nobody.
                   </span>
                 </div>
               {/if}
@@ -341,8 +335,8 @@
               {#if r.pending_count}
                 <a
                   href={resolve('tickets/approvals')}
-                  class="v2-sub"
-                  style="font-size:12px;display:inline-flex;align-items:center;gap:2px"
+                  class="v2-sub v2-hit"
+                  style="font-size:var(--v2-text-sm);display:inline-flex;align-items:center;gap:2px"
                 >
                   <span class="v2-num">{count(r.pending_count)}</span> waiting
                   <ChevronRight size={13} />
@@ -401,7 +395,7 @@
     gap: 7px;
     align-items: flex-start;
     margin-top: 9px;
-    font-size: 12px;
+    font-size: var(--v2-text-sm);
     color: var(--v2-slate);
     line-height: 1.45;
   }

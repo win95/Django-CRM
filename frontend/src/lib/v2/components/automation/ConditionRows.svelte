@@ -27,7 +27,8 @@
     event,
     match = $bindable(),
     conditions = $bindable(),
-    errors = {}
+    errors = {},
+    none = 'With no conditions it runs every time it is set off.'
   }: {
     catalogue: Catalogue;
     object: CatalogueObject | null;
@@ -35,6 +36,7 @@
     match: string;
     conditions: RuleCondition[];
     errors?: { match?: string | null; list?: string | null; rows?: (string | null)[] };
+    none?: string;
   } = $props();
 
   let addButton: HTMLButtonElement | undefined = $state();
@@ -95,7 +97,7 @@
   </select>
   {#if errors.match}<p class="v2-error">{errors.match}</p>{/if}
 {:else}
-  <p class="v2-hint cr-none">With no conditions it runs every time it is set off.</p>
+  <p class="v2-hint cr-none">{none}</p>
 {/if}
 
 {#each conditions as cond, i (cond)}
@@ -213,8 +215,8 @@
   }
   .cr-remove {
     grid-area: remove;
-    min-width: 44px;
-    min-height: 44px;
+    min-width: var(--v2-tap);
+    min-height: var(--v2-tap);
     padding: 0;
     justify-content: center;
   }
@@ -230,7 +232,7 @@
     margin-top: 6px;
   }
   .cr-add {
-    min-height: 44px;
+    min-height: var(--v2-tap);
   }
   @media (max-width: 768px) {
     .cr-row {

@@ -16,6 +16,8 @@ const corePaths = {
   '/magic-link/code',
   '/org-selection',
   '/org-selection/new',
+  '/account-deactivated',
+  '/account/delete',
   '/welcome/import',
   '/accounts',
   '/accounts/create',
@@ -44,6 +46,10 @@ const corePaths = {
   '/more/settings/automation/new',
   '/more/settings/automation/:ruleId',
   '/more/settings/automation/:ruleId/runs',
+  '/more/settings/recycle-bin',
+  '/more/settings/validation-rules',
+  '/more/settings/validation-rules/new',
+  '/more/settings/validation-rules/:ruleId',
   '/more/settings/audit-log',
   '/more/settings/objects',
   '/more/settings/objects/:key',
@@ -83,7 +89,9 @@ void main() {
     List<String>? keys(String path) => needFor(path)?.keys;
     expect(keys('/leads'), ['leads']);
     expect(keys('/leads/board'), ['leads']);
+    expect(keys('/deals/forecast'), ['deals']);
     expect(keys('/more/settings/lead-pipelines/:pipelineId'), ['leads']);
+    expect(keys('/more/settings/scoring-rules/:ruleId'), ['leads']);
     expect(keys('/more/settings/deal-pipelines'), ['deals']);
     expect(keys('/deals/abc/edit'), ['deals']);
     expect(keys('/goals/history'), ['goals']);

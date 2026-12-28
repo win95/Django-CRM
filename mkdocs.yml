@@ -56,15 +56,36 @@ nav:
       - Docker quick start: getting-started/docker-quick-start.md
       - Manual setup: getting-started/manual-setup.md
       - First sign-in: getting-started/first-sign-in.md
+      - Your first person: getting-started/your-first-person.md
       - Demo data and packs: getting-started/demo-data.md
       - Modules: getting-started/modules.md
+      - Team: features/team.md
       - Industry apps: features/industry-apps.md
       - Private apps: features/private-apps.md
+      - Pipeline: features/pipeline.md
+      - Contacts and Accounts: features/contacts-and-accounts.md
+      - Goals: features/goals.md
+      - Saved views: features/saved-views.md
+      - Tasks: features/tasks.md
+      - Notifications: features/notifications.md
+      - Morning email: features/morning-email.md
+      - Documents: features/documents.md
       - Projects: features/projects.md
       - Proposals: features/proposals.md
+      - Estimate approvals: features/estimate-approvals.md
+      - Knowledge base: features/knowledge-base.md
+      - Tickets: features/tickets.md
+      - Recycle bin: features/recycle-bin.md
+      - Invoices: features/invoices.md
+      - Estimates and Recurring Invoices: features/estimates-and-recurring-invoices.md
+      - Timesheet: features/timesheet.md
+      - Managers: features/managers.md
+      - Calculated fields: features/calculated-fields.md
+      - Deleting an account: features/deleting-an-account.md
   - Self-hosting:
       - Requirements: self-hosting/requirements.md
-      - Docker: self-hosting/docker.md
+      - Production with Docker: self-hosting/docker-production.md
+      - Docker (development): self-hosting/docker.md
       - Production deployment: self-hosting/production-deploy.md
       - PostgreSQL and RLS: self-hosting/postgresql-and-rls.md
       - Environment variables: self-hosting/environment-variables.md
@@ -88,6 +109,8 @@ nav:
       - Modules: api/modules.md
       - Leads: api/leads.md
       - Interactions: api/interactions.md
+      - Change history: api/change-history.md
+      - Personal data: api/personal-data.md
       - Accounts: api/accounts.md
       - Contacts: api/contacts.md
       - Opportunities: api/opportunities.md
@@ -106,9 +129,11 @@ nav:
       - Lead capture: features/lead-capture.md
       - Answering leads: features/answering-leads.md
       - Lead alerts: features/lead-alerts.md
+      - Lead scoring: features/lead-scoring.md
       - Inbound email: integrations/inbound-email.md
       - Webhooks: integrations/webhooks.md
       - Automation rules: integrations/automation.md
+      - Validation rules: integrations/validation-rules.md
       - CSV import: integrations/csv-import.md
       - Python sample: integrations/python-sample.md
       - JavaScript sample: integrations/javascript-sample.md

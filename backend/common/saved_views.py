@@ -73,6 +73,8 @@ LEAD_LIST = SavedList(
             "name",
             "salutation",
             "source",
+            "campaign",
+            "marketing_consent",
             "assigned_to",
             "status",
             "tags",
@@ -86,6 +88,7 @@ LEAD_LIST = SavedList(
             "next_follow_up",
             "open",
             "unanswered",
+            "sort",
         }
     ),
 )
@@ -99,6 +102,7 @@ CONTACT_LIST = SavedList(
             "city",
             "phone",
             "email",
+            "marketing_consent",
             "assigned_to",
             "tags",
             "search",

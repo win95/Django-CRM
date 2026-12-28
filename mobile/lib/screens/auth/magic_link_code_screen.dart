@@ -98,6 +98,8 @@ class _MagicLinkCodeScreenState extends ConsumerState<MagicLinkCodeScreen> {
       } else {
         context.go(AppRoutes.dashboard);
       }
+    } else if (ref.read(authProvider.notifier).deactivated != null) {
+      context.go(AppRoutes.accountDeactivated);
     } else {
       final error =
           ref.read(authProvider).error ??
@@ -147,6 +149,7 @@ class _MagicLinkCodeScreenState extends ConsumerState<MagicLinkCodeScreen> {
         elevation: 0,
         leading: IconButton(
           icon: const Icon(LucideIcons.chevronLeft),
+          tooltip: 'Back',
           onPressed: () => context.pop(),
         ),
       ),

@@ -86,6 +86,20 @@ class SettingsHubScreen extends StatelessWidget {
                 onTap: () => context.push(AppRoutes.settingsLeadPipelines),
               ),
             ),
+            _ModuleGate(
+              module: 'leads',
+              child: Consumer(
+                builder: (context, ref, _) => ref.watch(isOrgAdminProvider)
+                    ? MenuRow(
+                        icon: LucideIcons.trendingUp,
+                        label: 'Lead scoring',
+                        description: 'Points that put the best leads first',
+                        onTap: () =>
+                            context.push(AppRoutes.settingsScoringRules),
+                      )
+                    : const SizedBox.shrink(),
+              ),
+            ),
             // Not gated on Leads: deals pick from the same list.
             MenuRow(
               icon: LucideIcons.compass,
@@ -113,6 +127,16 @@ class SettingsHubScreen extends StatelessWidget {
                       onTap: () => context.push(AppRoutes.products),
                     )
                   : const SizedBox.shrink(),
+            ),
+            _ModuleGate(
+              module: 'invoices',
+              child: MenuRow(
+                icon: LucideIcons.shieldCheck,
+                label: 'Estimate approvals',
+                description:
+                    'Which estimates someone else checks before they are sent',
+                onTap: () => context.push(AppRoutes.settingsEstimateApprovals),
+              ),
             ),
             _ModuleGate(
               module: 'tickets',
@@ -236,6 +260,17 @@ class SettingsHubScreen extends StatelessWidget {
                 );
               },
             ),
+            Consumer(
+              builder: (context, ref, _) => ref.watch(isOrgAdminProvider)
+                  ? MenuRow(
+                      icon: LucideIcons.shieldCheck,
+                      label: 'Validation rules',
+                      description: 'Stop a save until the record is right',
+                      onTap: () =>
+                          context.push(AppRoutes.settingsValidationRules),
+                    )
+                  : const SizedBox.shrink(),
+            ),
             // Admins only, as on the web: the audit log answers a member 403.
             Consumer(
               builder: (context, ref, _) => ref.watch(isOrgAdminProvider)
@@ -248,6 +283,12 @@ class SettingsHubScreen extends StatelessWidget {
                       onTap: () => context.push(AppRoutes.settingsAuditLog),
                     )
                   : const SizedBox.shrink(),
+            ),
+            MenuRow(
+              icon: LucideIcons.trash2,
+              label: 'Recycle bin',
+              description: 'Restore what was deleted in the last 30 days',
+              onTap: () => context.push(AppRoutes.settingsRecycleBin),
             ),
             // Beside web forms, which it also lists: each is a way in for
             // someone with no account.

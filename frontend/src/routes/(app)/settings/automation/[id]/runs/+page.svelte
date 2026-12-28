@@ -81,10 +81,11 @@
             <Pill tone={pill.tone}>{pill.label}</Pill>
           {/snippet}
           {#snippet notes()}
-            {#if said.reason || said.by}
+            {#if said.reason || said.by || said.answer}
               <span class="rn-notes">
                 {#if said.reason}<span class="rn-reason">{said.reason}</span>{/if}
                 {#if said.by}<span class="rn-by">{said.by}</span>{/if}
+                {#if said.answer}<span class="rn-by rn-answer">{said.answer}</span>{/if}
               </span>
             {/if}
           {/snippet}
@@ -120,15 +121,18 @@
               class="v2-btn v2-btn-sm rn-tap"
               href={resolve(
                 asInternalPath(`${runsPath}?offset=${Math.max(0, data.offset - data.pageSize)}`)
-              )}>Newer</a
+              )}
             >
+              Newer
+            </a>
           {/if}
           {#if hasOlder}
             <a
               class="v2-btn v2-btn-sm rn-tap"
               href={resolve(asInternalPath(`${runsPath}?offset=${data.offset + data.pageSize}`))}
-              >Older</a
             >
+              Older
+            </a>
           {/if}
         </div>
       {/if}
@@ -149,7 +153,7 @@
   }
   .rn-sum {
     list-style: none;
-    min-height: 44px;
+    min-height: var(--v2-tap);
     display: flex;
     align-items: center;
     flex-wrap: wrap;
@@ -171,24 +175,24 @@
     transform: rotate(180deg);
   }
   .rn-when {
-    font-size: 12px;
+    font-size: var(--v2-text-sm);
     color: var(--v2-slate);
     min-width: 110px;
   }
   .rn-rec {
-    flex: 1;
+    flex: 1 1 170px;
     min-width: 0;
     font-weight: 600;
     overflow-wrap: anywhere;
   }
   .rn-body {
     padding: 0 14px 12px;
-    font-size: 13px;
+    font-size: var(--v2-text-md);
   }
   .rn-notes {
     flex-basis: 100%;
     min-width: 0;
-    font-size: 13px;
+    font-size: var(--v2-text-md);
     overflow-wrap: anywhere;
   }
   .rn-notes > span {
@@ -211,7 +215,7 @@
   }
   .rn-st {
     flex: none;
-    font-size: 12px;
+    font-size: var(--v2-text-sm);
     color: var(--v2-slate);
   }
   .rn-failed .rn-st {
@@ -225,7 +229,7 @@
     padding: 24px 0;
   }
   .rn-tap {
-    min-height: 44px;
+    min-height: var(--v2-tap);
     display: inline-flex;
     align-items: center;
   }

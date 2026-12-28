@@ -5,6 +5,7 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema, inline_serializer
 from rest_framework import serializers, status
+from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -14,7 +15,7 @@ from cases.serializer import CaseSerializer, parent_access_context
 from common import swagger_params
 from common.models import Comment, PersonalAccessToken, Profile, Teams, User
 from common.module_deletes import delete_refusal
-from common.modules import MODEL_MODULES, available_modules, only_available
+from common.modules import KEYS, MODEL_MODULES, may_show_module, only_available
 from common.pagination import CappedLimitOffsetPagination
 from common.permissions import HasOrgContext, is_org_admin, may_configure
 from common.serializer import (
@@ -28,11 +29,22 @@ from common.serializer import (
     UserUpdateStatusSwaggerSerializer,
 )
 from common.tasks import send_email_user_delete
+from common.token_access import only_token_readable, token_may_read
 from common.utils import COUNTRIES, ROLES
 from contacts.models import Contact
 from contacts.serializer import ContactSerializer
 from opportunity.models import Opportunity
 from opportunity.serializer import OpportunitySerializer
+
+# `GET /api/users/?status=`: the values the response's own `status` list offers,
+# the labels the schema documents, and the spelling `UserStatusView` takes.
+STATUS_FILTER = {
+    "true": True,
+    "active": True,
+    "false": False,
+    "in active": False,
+    "inactive": False,
+}
 
 
 def _valid_token_counts_by_profile(org):
@@ -52,16 +64,25 @@ def _valid_token_counts_by_profile(org):
     return {str(r["profile_id"]): r["n"] for r in rows}
 
 
-def _comments_on_off_modules(org):
-    """Matches a comment on a record of a module that is off for ``org``."""
-    available = available_modules(org)
+def _comments_not_shown(org):
+    """Matches a comment on a record of a module that is off for ``org``, or
+    that the request's API token may not read."""
+    shown = {key for key in KEYS if may_show_module(org, key)}
+    hidden = [label for label, key in MODEL_MODULES.items() if key not in shown]
+    hidden += [
+        label
+        for label, resource in (
+            ("accounts.Account", "accounts"),
+            ("contacts.Contact", "contacts"),
+        )
+        if not token_may_read(resource)
+    ]
     matches = Q(pk__in=[])
-    for label, key in MODEL_MODULES.items():
-        if key not in available:
-            app_label, model = label.split(".")
-            matches |= Q(
-                content_type__app_label=app_label, content_type__model=model.lower()
-            )
+    for label in hidden:
+        app_label, model = label.split(".")
+        matches |= Q(
+            content_type__app_label=app_label, content_type__model=model.lower()
+        )
     return matches
 
 
@@ -83,7 +104,9 @@ class GetTeamsAndUsersView(APIView):
     )
     def get(self, request, *args, **kwargs):
         data = {}
-        teams = Teams.objects.filter(org=request.profile.org).order_by("-id")
+        teams = Teams.objects.filter(org=request.profile.org).order_by(
+            "-created_at", "-id"
+        )
         teams_data = TeamsSerializer(teams, many=True).data
         profiles = Profile.objects.filter(
             is_active=True, org=request.profile.org
@@ -238,7 +261,9 @@ class UsersListView(APIView, CappedLimitOffsetPagination):
                 {"error": True, "errors": "Permission Denied"},
                 status=status.HTTP_403_FORBIDDEN,
             )
-        queryset = Profile.objects.filter(org=request.profile.org).order_by("-id")
+        queryset = Profile.objects.filter(org=request.profile.org).order_by(
+            "user__email", "id"
+        )
         params = request.query_params
         if params:
             if params.get("email"):
@@ -246,7 +271,12 @@ class UsersListView(APIView, CappedLimitOffsetPagination):
             if params.get("role"):
                 queryset = queryset.filter(role=params.get("role"))
             if params.get("status"):
-                queryset = queryset.filter(is_active=params.get("status"))
+                is_active = STATUS_FILTER.get(params.get("status").strip().lower())
+                if is_active is None:
+                    raise ValidationError(
+                        {"status": ["Choose Active or In Active (True or False)."]}
+                    )
+                queryset = queryset.filter(is_active=is_active)
 
         # A not-yet-revoked, unexpired token on a deactivated account is a
         # dormant liability the team page surfaces: it is rejected at login
@@ -271,18 +301,10 @@ class UsersListView(APIView, CappedLimitOffsetPagination):
         active_users = _with_token_counts(
             ProfileSerializer(results_active_users, many=True).data
         )
-        if results_active_users:
-            offset = queryset_active_users.filter(
-                id__gte=results_active_users[-1].id
-            ).count()
-            if offset == queryset_active_users.count():
-                offset = None
-        else:
-            offset = 0
         context["active_users"] = {
             "active_users_count": self.count,
             "active_users": active_users,
-            "offset": offset,
+            "offset": self.next_offset(results_active_users),
         }
 
         queryset_inactive_users = queryset.filter(is_active=False)
@@ -292,18 +314,10 @@ class UsersListView(APIView, CappedLimitOffsetPagination):
         inactive_users = _with_token_counts(
             ProfileSerializer(results_inactive_users, many=True).data
         )
-        if results_inactive_users:
-            offset = queryset_inactive_users.filter(
-                id__gte=results_inactive_users[-1].id
-            ).count()
-            if offset == queryset_inactive_users.count():
-                offset = None
-        else:
-            offset = 0
         context["inactive_users"] = {
             "inactive_users_count": self.count,
             "inactive_users": inactive_users,
-            "offset": offset,
+            "offset": self.next_offset(results_inactive_users),
         }
 
         context["admin_email"] = settings.ADMIN_EMAIL
@@ -397,8 +411,9 @@ class UserDetailView(APIView):
         context["opportunity_list"] = OpportunitySerializer(
             opportunity_list, many=True
         ).data
-        contacts = Contact.objects.filter(
-            assigned_to=profile_obj, org=request.profile.org
+        contacts = only_token_readable(
+            "contacts",
+            Contact.objects.filter(assigned_to=profile_obj, org=request.profile.org),
         )
         context["contacts"] = ContactSerializer(contacts, many=True).data
         cases = only_available(
@@ -409,7 +424,7 @@ class UserDetailView(APIView):
         ).data
         context["assigned_data"] = assigned_data
         comments = Comment.objects.filter(commented_by=profile_obj, org=org).exclude(
-            _comments_on_off_modules(org)
+            _comments_not_shown(org)
         )
         context["comments"] = CommentSerializer(comments, many=True).data
         context["countries"] = COUNTRIES
@@ -657,7 +672,7 @@ class UserStatusView(APIView):
                 # last active admin, the rule the /v2/team page advertises.
                 target_is_admin = is_org_admin(profile)
                 if target_is_admin and not (
-                    profiles.filter(is_active=True)
+                    profiles.filter(is_active=True, user__is_active=True)
                     .filter(role="ADMIN")
                     .exclude(pk=profile.pk)
                     .exists()
@@ -675,6 +690,8 @@ class UserStatusView(APIView):
                     {"error": True, "errors": "Please enter Valid Status for user"},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
+            # The admin has decided, so restoring a deleted account must not undo it.
+            profile.deletion_paused = False
             profile.save()
 
         context = {}

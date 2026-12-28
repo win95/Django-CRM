@@ -12,6 +12,7 @@ from uuid import UUID
 from django.db import transaction
 from django.utils import timezone
 
+from common import calculated, history
 from common.org_time import org_timezone
 from invoices.models import RecurringInvoice
 from invoices.tasks import expiry_candidates, overdue_candidates
@@ -67,5 +68,9 @@ def start_fresh(org) -> None:
     # update(), not save(): a status catching up after the fact sends no
     # webhook, runs no rule and emails no one.
     now = timezone.now()
-    overdue_candidates(org, today).update(status="Overdue", updated_at=now)
+    overdue = overdue_candidates(org, today)
+    with history.tracking(overdue):
+        overdue.update(status="Overdue", updated_at=now)
     expiry_candidates(org, today).update(status="Expired", updated_at=now)
+    for target in ("Invoice", "Estimate", "RecurringInvoice"):
+        calculated.queue(org.id, target)

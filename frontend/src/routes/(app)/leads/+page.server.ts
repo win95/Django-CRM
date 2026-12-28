@@ -5,6 +5,8 @@ import { getTags } from '#lib/server/v2/tags.js';
 import { forwardCsvImport } from '#lib/server/v2/csv-import.js';
 import { loadSavedViews, savedViewActions } from '#lib/server/v2/saved-views.js';
 import { getLeadSources } from '#lib/server/v2/lead-sources.js';
+import { bulkActions } from '#lib/server/v2/bulk.js';
+import { listView, roomyPage } from '#lib/server/v2/list-view.js';
 import type { Actions, PageServerLoad } from './$types';
 
 /**
@@ -20,9 +22,9 @@ import type { Actions, PageServerLoad } from './$types';
  * a redundant request on every caller that reads leads for their totals alone.
  */
 export const load: PageServerLoad = async ({ cookies, url, locals }) => {
-  const params = leadListQuery(url);
+  const params = roomyPage(leadListQuery(url));
 
-  const [{ results, totals, responseLive }, orgPeople, tagList, savedViews, { sources }] =
+  const [{ results, totals, responseLive, scoring }, orgPeople, tagList, savedViews, { sources }] =
     await Promise.all([
       listLeads({ cookies }, params),
       getOrgPeopleAndTeams(cookies),
@@ -37,9 +39,12 @@ export const load: PageServerLoad = async ({ cookies, url, locals }) => {
     // `listLeads` returns `{ results, totals }`; the page reads `data.leads`,
     // so this renames rather than spreading `list` verbatim.
     leads: results,
+    view: listView({ cookies, url }, 'leads', ['preview', 'table']),
     totals,
     responseLive,
+    scoring,
     people: orgPeople.people,
+    teams: orgPeople.teams,
     tags: tagList.tags ?? [],
     savedViews,
     sources,
@@ -50,6 +55,7 @@ export const load: PageServerLoad = async ({ cookies, url, locals }) => {
 /** The CSV import drawer's two steps, and the saved-views menu. */
 export const actions = {
   ...savedViewActions('leads'),
+  ...bulkActions('/leads'),
   importPreview: (event) => forwardCsvImport(event, '/leads/import/preview/', 'importPreview'),
   importCommit: (event) => forwardCsvImport(event, '/leads/import/commit/', 'importCommit')
 } satisfies Actions;

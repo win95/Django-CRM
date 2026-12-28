@@ -4,7 +4,7 @@
    * and to say something back, so the thread is the page and the case fields are
    * a header above it.
    */
-  import { enhance } from '$app/forms';
+  import { enhance } from '#lib/enhance.js';
   import { resolve } from '$app/paths';
   import PortalShell from '#lib/v2/components/PortalShell.svelte';
   import type { PageProps } from './$types';
@@ -114,7 +114,7 @@
   }
   .msg {
     border: 1px solid var(--v2-rule, #e5e7eb);
-    border-radius: 10px;
+    border-radius: var(--v2-radius);
     padding: 12px 14px;
   }
   .msg.mine {
@@ -147,7 +147,7 @@
     font-size: 16px;
     padding: 11px;
     border: 1px solid var(--v2-rule, #d1d5db);
-    border-radius: 8px;
+    border-radius: 6px;
   }
   button {
     margin-top: 12px;
@@ -155,7 +155,7 @@
     min-height: 46px;
     font-size: 15px;
     border: 0;
-    border-radius: 8px;
+    border-radius: 6px;
     background: var(--v2-ink, #111827);
     color: #fff;
     cursor: pointer;

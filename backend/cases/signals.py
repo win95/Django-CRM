@@ -30,11 +30,14 @@ from django.db.models.signals import (
 from django.dispatch import receiver
 from django.utils import timezone
 
+from automation.capture import AGENT_REPLIED, CUSTOMER_REPLIED, note_event
 from cases.approvals import closing_date
 from cases.inbound.generated import lookup_token
 from cases.models import Case, InboundMailbox, ReopenPolicy, Solution, TimeEntry
 from cases.workflow import resolve_sla_targets
+from common import calculated, history
 from common.actor import current_actor
+from common.alerts import tell_assigned
 from common.models import Activity, Comment, PortalAccessToken
 from common.portal_tokens import register_portal_token
 
@@ -207,6 +210,8 @@ def case_pre_save_sla_targets(sender, instance, **kwargs):
         instance.sla_first_response_hours,
         instance.sla_resolution_hours,
     ) = resolve_sla_targets(instance.org_id, instance.priority)
+    instance.first_response_warned_at = None
+    instance.resolution_warned_at = None
 
 
 PENDING_STATUS = "Pending"
@@ -525,7 +530,7 @@ def case_post_delete_emit_activity(sender, instance, **kwargs):
 
 
 @receiver(m2m_changed, sender=Case.assigned_to.through)
-def case_assigned_to_changed(sender, instance, action, pk_set, **kwargs):
+def case_assigned_to_changed(sender, instance, action, reverse, pk_set, **kwargs):
     if action not in ("post_add", "post_remove"):
         return
     if not pk_set:
@@ -533,6 +538,18 @@ def case_assigned_to_changed(sender, instance, action, pk_set, **kwargs):
     ids = [str(pk) for pk in pk_set]
     metadata = {"added": ids} if action == "post_add" else {"removed": ids}
     _create_activity(instance, "ASSIGN", metadata)
+    from cases.notifications import case_link
+
+    tell_assigned(
+        "case.assigned",
+        instance,
+        instance.name,
+        case_link(instance.pk),
+        "New ticket assigned: ",
+        action=action,
+        reverse=reverse,
+        pk_set=pk_set,
+    )
 
 
 @receiver(m2m_changed, sender=Solution.cases.through)
@@ -625,12 +642,18 @@ def _evaluate_reopen(case, comment):
     # `case_pre_save_stamp_resolved_at` does on a normal save has to be
     # written out by hand here. A reopened ticket is not a resolved one.
     case.resolved_at = None
-    Case.objects.filter(pk=case.pk).update(
-        status=case.status,
-        closed_on=None,
-        resolved_at=None,
-        updated_at=timezone.now(),
-    )
+    # Same for the SLA pause `case_pre_save_sla_pause` starts on Pending.
+    if case.status == PENDING_STATUS:
+        case.sla_paused_at = timezone.now()
+    with history.tracking([case]):
+        Case.objects.filter(pk=case.pk).update(
+            status=case.status,
+            closed_on=None,
+            resolved_at=None,
+            sla_paused_at=case.sla_paused_at,
+            updated_at=timezone.now(),
+        )
+    calculated.refresh(Case, [case.pk], case.org_id)
     _create_activity(
         case,
         "REOPENED",
@@ -688,12 +711,18 @@ def maybe_reopen_for_inbound_email(case, email_message):
     # `case_pre_save_stamp_resolved_at` does on a normal save has to be
     # written out by hand here. A reopened ticket is not a resolved one.
     case.resolved_at = None
-    Case.objects.filter(pk=case.pk).update(
-        status=case.status,
-        closed_on=None,
-        resolved_at=None,
-        updated_at=timezone.now(),
-    )
+    # Same for the SLA pause `case_pre_save_sla_pause` starts on Pending.
+    if case.status == PENDING_STATUS:
+        case.sla_paused_at = timezone.now()
+    with history.tracking([case]):
+        Case.objects.filter(pk=case.pk).update(
+            status=case.status,
+            closed_on=None,
+            resolved_at=None,
+            sla_paused_at=case.sla_paused_at,
+            updated_at=timezone.now(),
+        )
+    calculated.refresh(Case, [case.pk], case.org_id)
     _create_activity(
         case,
         "REOPENED",
@@ -826,6 +855,13 @@ def comment_post_save_emit_activity(sender, instance, created, **kwargs):
                 lambda: notify_portal_contacts.delay(*args, **kwargs),
                 "portal reply notification",
                 kwargs["comment_id"],
+            )
+            from_agent = instance.commented_by_id is not None
+            note_event(
+                case.org_id,
+                "ticket",
+                case.pk,
+                AGENT_REPLIED if from_agent else CUSTOMER_REPLIED,
             )
         return
 

@@ -13,6 +13,7 @@ from drf_spectacular.views import (
 )
 
 from common.converters import UUIDLikeConverter
+from common.views.daily_email_views import unsubscribe_daily_email
 
 # Registered on the root URLconf so every app's `<uid:...>` segment resolves.
 # See common/converters.py for why this exists and why it is not `<uuid:...>`.
@@ -44,6 +45,12 @@ urlpatterns = [
     path(
         "api/public/help/", include("cases.help_center_urls", namespace="public_help")
     ),
+    # Unsubscribe link in the morning email (anonymous, signed token).
+    path(
+        "api/public/daily-email/unsubscribe/<str:token>/",
+        unsubscribe_daily_email,
+        name="daily_email_unsubscribe",
+    ),
     # Public portal endpoints (no auth required)
     path("api/public/", include("invoices.public_urls", namespace="public_invoices")),
     # Public web form endpoints (issue #634). Anonymous by design: an embedded
@@ -69,9 +76,6 @@ urlpatterns = [
     path(
         "logout/", views.LogoutView.as_view(), {"next_page": "/login/"}, name="logout"
     ),
-    # crm_lark: Lark Base sync + Claude agent employee
-    path("api/lark-bridge/", include("lark_bridge.urls")),
-    path("api/agent-bridge/", include("agent_bridge.urls")),
     path("admin/", admin.site.urls),
     path("schema/", SpectacularAPIView.as_view(), name="schema"),
     # Optional UI:

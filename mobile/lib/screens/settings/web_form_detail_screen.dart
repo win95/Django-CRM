@@ -64,6 +64,7 @@ class _WebFormDetailScreenState extends ConsumerState<WebFormDetailScreen> {
 
   final _name = TextEditingController();
   final _submitLabel = TextEditingController();
+  final _consentText = TextEditingController();
   final _successMessage = TextEditingController();
   final _redirectUrl = TextEditingController();
   final _origins = TextEditingController();
@@ -77,6 +78,7 @@ class _WebFormDetailScreenState extends ConsumerState<WebFormDetailScreen> {
   void dispose() {
     _name.dispose();
     _submitLabel.dispose();
+    _consentText.dispose();
     _successMessage.dispose();
     _redirectUrl.dispose();
     _origins.dispose();
@@ -96,6 +98,7 @@ class _WebFormDetailScreenState extends ConsumerState<WebFormDetailScreen> {
     _draft = form;
     _name.text = form.name;
     _submitLabel.text = form.submitButtonLabel;
+    _consentText.text = form.consentText;
     _successMessage.text = form.successMessageText;
     _redirectUrl.text = form.redirectUrl;
     _origins.text = form.allowedOrigins.join('\n');
@@ -189,6 +192,7 @@ class _WebFormDetailScreenState extends ConsumerState<WebFormDetailScreen> {
           clearRotationCap: cap == null,
           name: _name.text.trim(),
           submitButtonLabel: _submitLabel.text.trim(),
+          consentText: _consentText.text.trim(),
           successMessageText: _successMessage.text,
           redirectUrl: _redirectUrl.text.trim(),
           allowedOrigins: _readOrigins(),
@@ -342,7 +346,7 @@ class _WebFormDetailScreenState extends ConsumerState<WebFormDetailScreen> {
         final model = customFieldModelFor(draft.target);
         final customFields = allCustomFields
             .where((d) => d.targetModel == model && d.isActive)
-            .toList(growable: false);
+            .typed;
         // Stored rotation members the chips cannot offer, for the same reason.
         final offListMembers = draft.storedRotationMembers
             .where((m) => !profiles.any((p) => p.id == m.id))
@@ -445,6 +449,19 @@ class _WebFormDetailScreenState extends ConsumerState<WebFormDetailScreen> {
                     enabled: isAdmin,
                     maxLength: 64,
                   ),
+                  if (!draft.isTicket)
+                    _Text(
+                      controller: _consentText,
+                      label: 'Marketing checkbox',
+                      helper:
+                          'What the visitor agrees to. The box starts '
+                          'unticked, and ticking it records marketing consent '
+                          'on the lead. Leave empty for no checkbox.',
+                      hint: 'Email me news and offers. I can stop at any time.',
+                      enabled: isAdmin,
+                      maxLines: 3,
+                      maxLength: 500,
+                    ),
                   DropdownButtonFormField<String>(
                     initialValue: draft.successMode,
                     isExpanded: true,
@@ -559,6 +576,28 @@ class _WebFormDetailScreenState extends ConsumerState<WebFormDetailScreen> {
                       maxLength: 6,
                       inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                     ),
+                    if (draft.rotationPassOn != null)
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        value: draft.rotationPassOn!,
+                        onChanged: isAdmin
+                            ? (v) => setState(
+                                () =>
+                                    _draft = draft.copyWith(rotationPassOn: v),
+                              )
+                            : null,
+                        title: const Text(
+                          'Give a lead nobody answers to the next member',
+                        ),
+                        subtitle: Text(
+                          'Needs the waiting reminder, which sets how long is '
+                          'too long, in Organization. A lead moves on once '
+                          'per enquiry.',
+                          style: AppTypography.caption.copyWith(
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ),
                   ] else
                     DropdownButtonFormField<String?>(
                       initialValue: draft.assignTo,
@@ -783,7 +822,9 @@ class _WebFormDetailScreenState extends ConsumerState<WebFormDetailScreen> {
               ),
               _Snippet(
                 title: 'script',
-                note: 'Inherits your site styling.',
+                note:
+                    'Inherits your site styling, and records the ad or '
+                    'campaign link on each lead.',
                 code: detail.form.embedJs,
                 warning: detail.form.allowedOrigins.isEmpty
                     ? 'This one will not work yet. Add the site origin under '
@@ -802,10 +843,15 @@ class _WebFormDetailScreenState extends ConsumerState<WebFormDetailScreen> {
               ),
               if (detail.analytics != null)
                 _AnalyticsRow(analytics: detail.analytics!, noun: '${noun}s'),
-              _Submissions(
-                submissions: detail.submissions,
-                total: detail.submissionCount,
-              ),
+              if (isAdmin)
+                _Submissions(
+                  submissions: detail.submissions,
+                  total: detail.submissionCount,
+                )
+              else
+                const _ActivityNote(
+                  'Only an admin can see what people submitted.',
+                ),
             ],
           ),
         );
@@ -1313,6 +1359,9 @@ class _Snippet extends StatelessWidget {
               SizedBox(
                 height: 44,
                 child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: AppLayout.buttonMinSizeInRow,
+                  ),
                   onPressed: onCopy,
                   icon: const Icon(LucideIcons.copy, size: 15),
                   label: const Text('Copy'),
@@ -1418,6 +1467,24 @@ class _Stat extends StatelessWidget {
   }
 }
 
+class _ActivityNote extends StatelessWidget {
+  const _ActivityNote(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: AppColors.surface,
+      padding: const EdgeInsets.all(16),
+      child: Text(
+        text,
+        style: AppTypography.caption.copyWith(color: AppColors.textSecondary),
+      ),
+    );
+  }
+}
+
 class _Submissions extends StatelessWidget {
   const _Submissions({required this.submissions, required this.total});
 
@@ -1427,14 +1494,9 @@ class _Submissions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (submissions.isEmpty) {
-      return Container(
-        color: AppColors.surface,
-        padding: const EdgeInsets.all(16),
-        child: Text(
-          'Nothing submitted yet. Rejected attempts would be listed here too, '
-          'so an empty list means nobody has reached the form at all.',
-          style: AppTypography.caption.copyWith(color: AppColors.textSecondary),
-        ),
+      return const _ActivityNote(
+        'Nothing submitted yet. Rejected attempts would be listed here too, '
+        'so an empty list means nobody has reached the form at all.',
       );
     }
 

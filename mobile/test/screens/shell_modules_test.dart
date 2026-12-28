@@ -1,3 +1,5 @@
+import 'package:bottle_crm/core/theme/theme.dart';
+import 'package:bottle_crm/core/app_info.dart';
 import 'package:bottle_crm/data/models/custom_object.dart';
 import 'package:bottle_crm/data/models/org_module.dart';
 import 'package:bottle_crm/providers/custom_objects_provider.dart';
@@ -96,7 +98,7 @@ Future<ProviderContainer> _shell(
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: container,
-      child: MaterialApp.router(routerConfig: router),
+      child: MaterialApp.router(theme: AppTheme.light, routerConfig: router),
     ),
   );
   await tester.pumpAndSettle();
@@ -147,6 +149,16 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('More names the version that is running', (tester) async {
+    await _shell(tester, _Modules(modulesAnswer()), start: AppRoutes.more);
+    await tester.scrollUntilVisible(
+      find.textContaining('Version'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Version $appVersion'), findsOneWidget);
+  });
+
   testWidgets('More lists accounts, contacts, notifications, then the modules '
       'that are on, in order', (tester) async {
     final fake = _Modules(
@@ -171,6 +183,7 @@ void main() {
       'Accounts',
       'Contacts',
       'Notifications',
+      'Forecast',
       'Timesheet',
       'Invoices',
       'Knowledge base',
@@ -198,6 +211,10 @@ void main() {
     }
     expect(find.text('Documents'), findsOneWidget);
     expect(find.text('Timesheet'), findsOneWidget);
+
+    fake.show(modulesAnswer(off: ['deals']));
+    await tester.pumpAndSettle();
+    expect(find.text('Forecast'), findsNothing);
   });
 
   testWidgets('More shows every module row when the server has no answer', (
@@ -227,7 +244,7 @@ void main() {
           ...modulesOverrides(fake),
           customObjectsProvider.overrideWith(_NoObjects.new),
         ],
-        child: const MaterialApp(home: SettingsHubScreen()),
+        child: MaterialApp(theme: AppTheme.light, home: SettingsHubScreen()),
       ),
     );
     await tester.pumpAndSettle();

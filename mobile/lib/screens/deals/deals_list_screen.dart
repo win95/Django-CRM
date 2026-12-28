@@ -14,8 +14,11 @@ import '../../providers/deal_pipelines_provider.dart';
 import '../../providers/deals_provider.dart';
 import '../../providers/lookup_provider.dart';
 import '../../providers/saved_views_provider.dart';
+import '../../services/money_format.dart';
 import '../../widgets/cards/deal_card.dart';
+import '../../widgets/misc/confirm_deal_close.dart';
 import '../../widgets/misc/kanban_column.dart';
+import '../../widgets/common/bulk_select.dart';
 import '../../widgets/common/common.dart';
 import '../../widgets/common/export_csv_button.dart';
 import '../../widgets/common/saved_views_button.dart';
@@ -34,7 +37,8 @@ class DealsListScreen extends ConsumerStatefulWidget {
   ConsumerState<DealsListScreen> createState() => _DealsListScreenState();
 }
 
-class _DealsListScreenState extends ConsumerState<DealsListScreen> {
+class _DealsListScreenState extends ConsumerState<DealsListScreen>
+    with BulkSelect<DealsListScreen> {
   final TextEditingController _searchController = TextEditingController();
   final ScrollController _kanbanScrollController = ScrollController();
   final ScrollController _listScrollController = ScrollController();
@@ -44,9 +48,6 @@ class _DealsListScreenState extends ConsumerState<DealsListScreen> {
   DealSort _sort = DealSort.closeDateAsc;
   bool _isLoadingMore = false;
   int? _lastLoadMoreOffset;
-
-  // Bulk select state, populated when the user long-presses a card.
-  final Set<String> _selectedIds = {};
 
   // Kanban stage pager state.
   int _currentKanbanStage = 0;
@@ -189,14 +190,14 @@ class _DealsListScreenState extends ConsumerState<DealsListScreen> {
     if (deal.stage == newStage.code) return;
     final previous = _pipeline?.stageByCode(deal.stage);
 
-    // Closed stages are destructive. Confirm before firing.
+    DateTime? closedOn;
     if (newStage.isClosed) {
-      final confirmed = await _confirmCloseStage(deal, newStage);
-      if (!confirmed) return;
+      closedOn = await confirmDealClose(context, deal, newStage);
+      if (closedOn == null || !mounted) return;
     }
 
     final board = ref.read(dealBoardProvider.notifier);
-    final result = await board.moveDeal(deal, newStage);
+    final result = await board.moveDeal(deal, newStage, closedOn: closedOn);
     if (!mounted) return;
 
     if (!result.success) {
@@ -212,8 +213,8 @@ class _DealsListScreenState extends ConsumerState<DealsListScreen> {
     // Picking a card up selects it (KanbanColumn's onDragStarted), so drop the
     // selection once the move lands. Otherwise the selection app bar is left
     // stranded over a board the user has already finished editing. Mirrors
-    // _bulkChangeStage, which also clears once the stage change completes.
-    _clearSelection();
+    // a bulk change, which also clears once it completes.
+    clearBulk();
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -223,51 +224,19 @@ class _DealsListScreenState extends ConsumerState<DealsListScreen> {
             ? null
             : SnackBarAction(
                 label: 'Undo',
-                onPressed: () {
-                  board.moveDeal(movedDeal(deal, newStage), previous);
+                onPressed: () async {
+                  final deals = ref.read(dealsProvider.notifier);
+                  final undone = await board.moveDeal(
+                    movedDeal(deal, newStage),
+                    previous,
+                  );
+                  if (undone.success && closedOn != null) {
+                    await deals.setCloseDate(deal.id, deal.closeDate);
+                  }
                 },
               ),
       ),
     );
-  }
-
-  Future<bool> _confirmCloseStage(Deal deal, DealPipelineStage target) async {
-    final won = target.isWon;
-    final result = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(won ? 'Mark as Won?' : 'Mark as Lost?'),
-        content: Text(
-          won
-              ? 'Closing "${deal.title}" as Won will lock in ${_formatValue(deal)}. You can still reopen it later.'
-              : 'Closing "${deal.title}" as Lost will move it out of the active pipeline.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(
-              won ? 'Mark Won' : 'Mark Lost',
-              style: TextStyle(
-                color: won ? AppColors.success600 : AppColors.danger600,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-    return result ?? false;
-  }
-
-  String _formatValue(Deal deal) {
-    final s = deal.currency.symbol;
-    if (deal.value >= 1000) {
-      return '$s${(deal.value / 1000).toStringAsFixed(0)}K';
-    }
-    return '$s${deal.value.toStringAsFixed(0)}';
   }
 
   // ---------------------------------------------------------------------
@@ -332,117 +301,54 @@ class _DealsListScreenState extends ConsumerState<DealsListScreen> {
   // Bulk select helpers
   // ---------------------------------------------------------------------
 
-  bool get _selectionMode => _selectedIds.isNotEmpty;
+  bool get _selectionMode => bulkSelecting;
 
+  /// A long press picks the first deal, and unpicking the last one leaves.
   void _toggleSelection(Deal deal) {
-    setState(() {
-      if (_selectedIds.contains(deal.id)) {
-        _selectedIds.remove(deal.id);
-      } else {
-        _selectedIds.add(deal.id);
-      }
-    });
+    bulkSelecting = true;
+    toggleBulk(deal.id);
+    if (bulkSelected.isEmpty) clearBulk();
   }
 
-  void _clearSelection() {
-    setState(_selectedIds.clear);
+  // The board and the list page separately, and either can be on screen.
+  @override
+  Iterable<String> get bulkLoadedIds => _viewMode == ViewMode.kanban
+      ? (ref.read(dealBoardProvider).value?.columns ?? const []).expand(
+          (column) => column.cards.map((card) => card.deal.id),
+        )
+      : ref.read(dealsListProvider).map((deal) => deal.id);
+
+  @override
+  String get bulkEndpoint => ApiConfig.opportunities;
+  @override
+  String get bulkNoun => 'deal';
+
+  /// None on the board, whose cards are not the list's rows.
+  @override
+  int get bulkTotal => _viewMode == ViewMode.kanban
+      ? 0
+      : ref.read(dealsProvider).value?.totalCount ?? 0;
+  @override
+  Future<Map<String, Object>> bulkQuery() =>
+      ref.read(dealsProvider.notifier).filterQuery();
+  @override
+  Object get bulkFilters {
+    final list = ref.read(dealsProvider.notifier);
+    return (list.pipelineId, list.filters);
   }
 
-  Future<void> _bulkChangeStage() async {
-    final stages = _listStages;
-    final stage = await showModalBottomSheet<DealPipelineStage>(
-      context: context,
-      backgroundColor: AppColors.surface,
-      isScrollControlled: true,
-      builder: (context) => SafeArea(
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: stages.map((s) {
-              return ListTile(
-                leading: Container(
-                  width: 12,
-                  height: 12,
-                  decoration: BoxDecoration(
-                    color: _colorOf(s),
-                    shape: BoxShape.circle,
-                  ),
-                ),
-                title: Text(s.label),
-                onTap: () => Navigator.pop(context, s),
-              );
-            }).toList(),
-          ),
-        ),
-      ),
-    );
-    if (stage == null) return;
-    final notifier = ref.read(dealsProvider.notifier);
-    final ids = List<String>.from(_selectedIds);
-    var failures = 0;
-    for (final id in ids) {
-      final r = await notifier.updateDealStage(id, stage);
-      if (!r.success) failures++;
-    }
-    // The board reads the server again rather than guessing where each card
-    // landed; it keeps showing the old columns until the new ones arrive.
-    ref.invalidate(dealBoardProvider);
-    if (!mounted) return;
-    _clearSelection();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          failures == 0
-              ? 'Moved ${ids.length} deal${ids.length == 1 ? '' : 's'} to ${stage.label}'
-              : '$failures of ${ids.length} failed to move',
-        ),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
-  }
+  @override
+  Future<void> bulkRefresh() => ref.read(dealsProvider.notifier).refresh();
 
-  Future<void> _bulkDelete() async {
-    final ids = List<String>.from(_selectedIds);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Delete deals?'),
-        content: Text(
-          'Permanently delete ${ids.length} deal${ids.length == 1 ? '' : 's'}? This cannot be undone.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text('Delete', style: TextStyle(color: AppColors.danger600)),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true) return;
-
-    final notifier = ref.read(dealsProvider.notifier);
-    var failures = 0;
-    for (final id in ids) {
-      final r = await notifier.deleteDeal(id);
-      if (!r.success) failures++;
-    }
-    if (!mounted) return;
-    _clearSelection();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          failures == 0
-              ? 'Deleted ${ids.length} deal${ids.length == 1 ? '' : 's'}'
-              : '$failures of ${ids.length} failed to delete',
-        ),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
-  }
+  @override
+  BulkMove get bulkMove => (
+    field: 'stage',
+    label: 'Set stage',
+    choices: [
+      for (final stage in _listStages)
+        (value: stage.code, label: stage.label, asksDate: stage.isClosed),
+    ],
+  );
 
   // ---------------------------------------------------------------------
   // Build
@@ -479,6 +385,8 @@ class _DealsListScreenState extends ConsumerState<DealsListScreen> {
           // Quick-filter row ("Mine" + filter + sort)
           _buildQuickFilterRow(),
 
+          ?bulkSelectAll(),
+
           // Pipeline summary
           _buildPipelineSummary(),
 
@@ -512,6 +420,7 @@ class _DealsListScreenState extends ConsumerState<DealsListScreen> {
             _showSearch ? LucideIcons.x : LucideIcons.search,
             size: 22,
           ),
+          tooltip: _showSearch ? 'Close search' : 'Search deals',
           onPressed: () {
             setState(() {
               _showSearch = !_showSearch;
@@ -529,6 +438,7 @@ class _DealsListScreenState extends ConsumerState<DealsListScreen> {
                 : LucideIcons.layoutGrid,
             size: 22,
           ),
+          tooltip: _viewMode == ViewMode.kanban ? 'List view' : 'Board view',
           onPressed: _toggleViewMode,
         ),
         SavedViewsButton(
@@ -545,6 +455,7 @@ class _DealsListScreenState extends ConsumerState<DealsListScreen> {
         ),
         IconButton(
           icon: const Icon(LucideIcons.plus, size: 22),
+          tooltip: 'New deal',
           onPressed: () async {
             final result = await context.push('/deals/create');
             if (result == true) {
@@ -564,27 +475,33 @@ class _DealsListScreenState extends ConsumerState<DealsListScreen> {
     final onBoard = _viewMode == ViewMode.kanban;
     final board = onBoard ? ref.watch(dealBoardProvider).value : null;
     final canMoveAll =
-        !onBoard || (board != null && _selectedIds.every(board.canMove));
+        !onBoard || (board != null && bulkSelected.every(board.canMove));
     return AppBar(
       backgroundColor: AppColors.surface,
       elevation: 0,
       scrolledUnderElevation: 1,
       leading: IconButton(
         icon: const Icon(LucideIcons.x),
-        onPressed: _clearSelection,
+        tooltip: 'Clear selection',
+        onPressed: bulkRunning ? null : clearBulk,
       ),
-      title: Text('${_selectedIds.length} selected'),
+      title: Text(bulkStatus),
       actions: [
         if (canMoveAll)
           IconButton(
             icon: const Icon(LucideIcons.arrowRightLeft, size: 20),
             tooltip: 'Change stage',
-            onPressed: _bulkChangeStage,
+            onPressed: bulkRunning ? null : moveBulk,
           ),
         IconButton(
           icon: Icon(LucideIcons.trash2, size: 20, color: AppColors.danger600),
           tooltip: 'Delete',
-          onPressed: _bulkDelete,
+          onPressed: bulkRunning ? null : deleteBulk,
+        ),
+        IconButton(
+          icon: const Icon(LucideIcons.ellipsisVertical, size: 20),
+          tooltip: 'More actions',
+          onPressed: bulkRunning ? null : openBulkActions,
         ),
       ],
     );
@@ -629,6 +546,7 @@ class _DealsListScreenState extends ConsumerState<DealsListScreen> {
                     color: AppColors.textTertiary,
                     size: 16,
                   ),
+                  tooltip: 'Clear search',
                   onPressed: () {
                     _searchController.clear();
                     _onSearchChanged('');
@@ -920,18 +838,18 @@ class _DealsListScreenState extends ConsumerState<DealsListScreen> {
             if (primary != null) ...[
               _SummaryChip(
                 icon: LucideIcons.dollarSign,
-                label: _formatCurrency(
+                label: formatCompactMoney(
                   primary.totalValue,
-                  primary.currency.symbol,
+                  symbol: primary.currency.symbol,
                 ),
                 sublabel: summary.loadedSubset ? '~ Pipeline' : 'Pipeline',
               ),
               const SizedBox(width: 8),
               _SummaryChip(
                 icon: LucideIcons.target,
-                label: _formatCurrency(
+                label: formatCompactMoney(
                   primary.weightedValue,
-                  primary.currency.symbol,
+                  symbol: primary.currency.symbol,
                 ),
                 sublabel: 'Forecast',
               ),
@@ -1007,7 +925,7 @@ class _DealsListScreenState extends ConsumerState<DealsListScreen> {
                       ..sort((a, b) => _compareDeals(a.deal, b.deal)),
                     itemCount: column.itemCount,
                     width: columnWidth,
-                    selectedIds: _selectedIds,
+                    selectedIds: bulkSelected.toSet(),
                     onDealTap: (deal) {
                       if (_selectionMode) {
                         _toggleSelection(deal);
@@ -1078,7 +996,8 @@ class _DealsListScreenState extends ConsumerState<DealsListScreen> {
         icon: LucideIcons.briefcase,
         title: filters.isEmpty ? 'No deals yet' : 'No results found',
         description: filters.isEmpty
-            ? 'Start by creating your first deal'
+            ? 'A deal is something you hope to sell, with a value and a stage. '
+                  'Add your first one here.'
             : 'Try adjusting your filters',
         actionLabel: filters.isEmpty ? 'Add Deal' : 'Clear filters',
         onAction: filters.isEmpty
@@ -1116,7 +1035,7 @@ class _DealsListScreenState extends ConsumerState<DealsListScreen> {
               ...stageDeals.map((deal) {
                 return DealCard(
                   deal: deal,
-                  isSelected: _selectedIds.contains(deal.id),
+                  isSelected: bulkSelected.contains(deal.id),
                   onTap: () {
                     if (_selectionMode) {
                       _toggleSelection(deal);
@@ -1193,7 +1112,7 @@ class _DealsListScreenState extends ConsumerState<DealsListScreen> {
           const Spacer(),
           if (primary != null)
             Text(
-              '${_formatCurrency(primary.total, primary.currency.symbol)}${mixed ? ' + mix' : ''}',
+              '${formatCompactMoney(primary.total, symbol: primary.currency.symbol)}${mixed ? ' + mix' : ''}',
               style: AppTypography.caption.copyWith(
                 color: AppColors.textSecondary,
                 fontWeight: FontWeight.w500,
@@ -1224,16 +1143,6 @@ class _DealsListScreenState extends ConsumerState<DealsListScreen> {
         ],
       ),
     );
-  }
-
-  String _formatCurrency(double value, String symbol) {
-    if (value >= 1000000) {
-      return '$symbol${(value / 1000000).toStringAsFixed(1)}M';
-    } else if (value >= 1000) {
-      return '$symbol${(value / 1000).toStringAsFixed(0)}K';
-    } else {
-      return '$symbol${value.toStringAsFixed(0)}';
-    }
   }
 }
 

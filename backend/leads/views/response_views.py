@@ -9,8 +9,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from common.models import Profile
-from common.permissions import HasOrgContext, is_org_admin
-from leads.response import response_times
+from common.permissions import HasOrgContext, is_org_admin, reach
+from leads.response import response_calendar, response_times
 
 DEFAULT_DAYS = 30
 MIN_DAYS = 7
@@ -40,15 +40,12 @@ DAYS_PARAMETER = OpenApiParameter(
 
 
 def _people(profile):
-    """Whose numbers ``profile`` may see: every active member for an admin,
-    else only their own."""
-    if is_org_admin(profile):
-        return list(
-            Profile.objects.filter(org=profile.org, is_active=True).select_related(
-                "user"
-            )
-        )
-    return [profile]
+    """Whose numbers ``profile`` may see: every active member for an admin, the
+    active people in their teams for a manager, else only their own."""
+    people = Profile.objects.filter(org=profile.org, is_active=True)
+    if not is_org_admin(profile):
+        people = people.filter(pk__in=reach(profile).profiles)
+    return list(people.select_related("user"))
 
 
 class LeadResponseTimesView(APIView):
@@ -65,12 +62,27 @@ class LeadResponseTimesView(APIView):
     @extend_schema(
         tags=["Leads"],
         operation_id="leads_response_times",
-        parameters=[DAYS_PARAMETER],
+        parameters=[
+            DAYS_PARAMETER,
+            OpenApiParameter(
+                "business_hours",
+                OpenApiTypes.BOOL,
+                OpenApiParameter.QUERY,
+                description="`true` counts only the org's business hours",
+            ),
+        ],
         responses={
             200: inline_serializer(
                 name="LeadResponseTimesResponse",
                 fields={
                     "since": serializers.DateField(),
+                    "business_hours": serializers.BooleanField(
+                        help_text="Whether only business hours were counted"
+                    ),
+                    "business_timezone": serializers.CharField(
+                        allow_null=True,
+                        help_text="The business hours' time zone, null without any",
+                    ),
                     "rows": inline_serializer(
                         name="LeadResponseTimesRow",
                         many=True,
@@ -90,5 +102,17 @@ class LeadResponseTimesView(APIView):
     )
     def get(self, request):
         days = _days(request.query_params.get("days"))
-        stats = response_times(request.profile.org, _people(request.profile), days)
-        return Response({"since": stats["since"].isoformat(), "rows": stats["rows"]})
+        org = request.profile.org
+        calendar = response_calendar(org)
+        counted = (
+            calendar if request.query_params.get("business_hours") == "true" else None
+        )
+        stats = response_times(org, _people(request.profile), days, counted)
+        return Response(
+            {
+                "since": stats["since"].isoformat(),
+                "business_hours": counted is not None,
+                "business_timezone": calendar and calendar.timezone,
+                "rows": stats["rows"],
+            }
+        )

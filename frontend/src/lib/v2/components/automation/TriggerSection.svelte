@@ -3,11 +3,15 @@
   import {
     OBJECT_LABELS,
     objectOf,
+    blankTrigger,
+    eventOptions,
     fieldOf,
     triggerFields,
     withStored,
     switchObject,
     changeHint,
+    dayOptions,
+    REPEATS,
     type Catalogue,
     type RuleDraft,
     type RuleValue
@@ -15,7 +19,7 @@
   import RuleValueInput from './RuleValueInput.svelte';
 
   /**
-   * WHEN: the object (chosen on a new rule, fixed after), created or updated,
+   * WHEN: the object (chosen on a new rule, fixed after), what happens to it,
    * and on an update the field and, if asked, the value it moves into.
    */
   let {
@@ -42,6 +46,14 @@
       draft.trigger.field
     )
   );
+  let dates = $derived(
+    withStored(
+      (object?.fields ?? [])
+        .filter((f) => object?.date_fields?.includes(f.key))
+        .map((f) => ({ value: f.key, label: f.label })),
+      draft.trigger.field
+    )
+  );
   let noun = $derived(
     object?.label ?? `${OBJECT_LABELS[draft.object_key] ?? draft.object_key} (no longer available)`
   );
@@ -56,7 +68,15 @@
 
   function chooseEvent(event: string) {
     limited = false;
-    draft.trigger = { event };
+    asking = false;
+    draft.trigger = blankTrigger(event, object);
+  }
+
+  /** Unticking drops the question; ticking starts an empty one the save checks. */
+  let asking = $state(untrack(() => Boolean(draft.trigger.ask)));
+  function ask(on: boolean) {
+    asking = on;
+    if (!on) draft.trigger.ask = null;
   }
 
   function chooseField(key: string) {
@@ -98,8 +118,9 @@
     aria-invalid={error ? 'true' : undefined}
     aria-describedby={error ? 'trigger-error' : undefined}
   >
-    <option value="created">is created</option>
-    <option value="updated">is updated</option>
+    {#each eventOptions(object, draft.trigger.event) as o (o.value)}
+      <option value={o.value}>{o.label}</option>
+    {/each}
   </select>
 </div>
 
@@ -147,6 +168,106 @@
   {/if}
 {/if}
 
+{#if draft.trigger.event === 'date'}
+  <div class="tr-line">
+    <select
+      class="v2-input tr-ctl"
+      aria-label="How many days before or after"
+      bind:value={draft.trigger.days}
+      aria-invalid={error ? 'true' : undefined}
+      aria-describedby={error ? 'trigger-error' : undefined}
+    >
+      {#each dayOptions(draft.trigger.days ?? 0) as o (o.value)}
+        <option value={o.value}>{o.label}</option>
+      {/each}
+    </select>
+    <select
+      class="v2-input tr-ctl"
+      aria-label="Which date"
+      bind:value={draft.trigger.field}
+      aria-invalid={error ? 'true' : undefined}
+      aria-describedby={error ? 'trigger-error' : undefined}
+    >
+      {#each dates as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
+    </select>
+  </div>
+  <p class="v2-hint">
+    Runs from 8:00 in your organization's time zone, once for each record whose date is that day.
+  </p>
+{/if}
+
+{#if draft.trigger.event === 'schedule'}
+  <div class="tr-line">
+    <select
+      class="v2-input tr-ctl"
+      aria-label="How often"
+      bind:value={draft.trigger.weekday}
+      aria-invalid={error ? 'true' : undefined}
+      aria-describedby={error ? 'trigger-error' : undefined}
+    >
+      {#each REPEATS as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
+    </select>
+  </div>
+  <p class="v2-hint">
+    Runs from 8:00 in your organization's time zone, once for each record that matches "Only if".
+    Add at least one condition.
+  </p>
+{/if}
+
+{#if draft.trigger.event === 'button'}
+  <div class="tr-grid">
+    <div class="v2-field">
+      <label for="trigger-label">Button label</label>
+      <input
+        id="trigger-label"
+        class="v2-input"
+        maxlength="40"
+        autocomplete="off"
+        placeholder="Send for approval"
+        bind:value={draft.trigger.label}
+        aria-invalid={error ? 'true' : undefined}
+        aria-describedby={error ? 'trigger-error' : undefined}
+      />
+    </div>
+    <div class="v2-field">
+      <label for="trigger-who">Who sees it</label>
+      <select id="trigger-who" class="v2-input" bind:value={draft.trigger.who}>
+        <option value="everyone">Everyone who can edit the record</option>
+        <option value="admins">Admins only</option>
+      </select>
+    </div>
+  </div>
+  <label class="tr-check">
+    <input type="checkbox" bind:checked={draft.trigger.confirm} />
+    ask to confirm before it runs
+  </label>
+  <br />
+  <label class="tr-check">
+    <input type="checkbox" checked={asking} onchange={(e) => ask(e.currentTarget.checked)} />
+    ask a question first
+  </label>
+  {#if asking}
+    <div class="v2-field tr-to">
+      <label for="trigger-ask">Question</label>
+      <input
+        id="trigger-ask"
+        class="v2-input"
+        maxlength="120"
+        autocomplete="off"
+        placeholder="Reason"
+        bind:value={draft.trigger.ask}
+      />
+      <p class="v2-hint">
+        An answer is required. Write {'{answer}'} in a message, a task title or a text field to use it.
+      </p>
+    </div>
+  {/if}
+  <p class="v2-hint">
+    The button shows on the record while "Only if" holds. It acts as the person who clicks, so it
+    cannot change what they cannot.
+  </p>
+{/if}
+
 {#if error}
   <p class="v2-error" id="trigger-error">{error}</p>
 {/if}
@@ -158,7 +279,7 @@
     align-items: center;
     gap: 8px;
     margin-top: 8px;
-    font-size: 13.5px;
+    font-size: var(--v2-text-md);
   }
   .tr-ctl {
     width: auto;
@@ -168,9 +289,9 @@
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    min-height: 44px;
+    min-height: var(--v2-tap);
     margin-top: 4px;
-    font-size: 13.5px;
+    font-size: var(--v2-text-md);
   }
   .tr-check input {
     width: 18px;
@@ -178,6 +299,12 @@
   }
   .tr-to {
     max-width: 380px;
+  }
+  .tr-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 0 14px;
+    margin-top: 12px;
   }
   @media (max-width: 768px) {
     .tr-ctl {
@@ -188,7 +315,8 @@
     .tr-to {
       max-width: none;
     }
-    .tr-to :global(.v2-input) {
+    .tr-to :global(.v2-input),
+    .tr-grid .v2-input {
       min-height: 44px;
     }
   }

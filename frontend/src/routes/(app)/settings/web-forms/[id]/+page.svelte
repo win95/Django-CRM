@@ -39,7 +39,7 @@
    * every field on the page at once.
    */
   import { untrack } from 'svelte';
-  import { enhance } from '$app/forms';
+  import { enhance } from '#lib/enhance.js';
   import { resolve } from '$app/paths';
   import PageHeader from '#lib/v2/components/PageHeader.svelte';
   import Pill from '#lib/v2/components/Pill.svelte';
@@ -377,9 +377,9 @@
                       field.custom_field = null;
                     }}
                   >
-                    <option value={builtin.source}
-                      >{isTicket ? 'Ticket field' : 'Lead field'}</option
-                    >
+                    <option value={builtin.source}>
+                      {isTicket ? 'Ticket field' : 'Lead field'}
+                    </option>
                     <option value="custom" disabled={!data.customFields.length}>
                       Custom field{data.customFields.length ? '' : ' (none defined)'}
                     </option>
@@ -400,9 +400,9 @@
                       {/each}
                     </select>
                   {:else}
-                    <label class="wf-sr" for="tgt-{field.key}"
-                      >{isTicket ? 'Ticket field' : 'Lead field'}</label
-                    >
+                    <label class="wf-sr" for="tgt-{field.key}">
+                      {isTicket ? 'Ticket field' : 'Lead field'}
+                    </label>
                     <select
                       id="tgt-{field.key}"
                       class="v2-input wf-narrow"
@@ -526,6 +526,25 @@
             />
           </div>
 
+          {#if !isTicket}
+            <div class="v2-field">
+              <label for="consent_text">Marketing checkbox</label>
+              <input
+                id="consent_text"
+                name="consent_text"
+                class="v2-input"
+                maxlength="500"
+                placeholder="e.g. Email me news and offers. I can stop at any time."
+                disabled={!canManage}
+                value={wf.consent_text ?? ''}
+              />
+              <p class="v2-hint">
+                What the visitor agrees to. The box starts unticked, and ticking it records
+                marketing consent on the lead. Leave empty for no checkbox.
+              </p>
+            </div>
+          {/if}
+
           <div class="v2-field">
             <label for="success_mode">After a successful submission</label>
             <select
@@ -648,9 +667,9 @@
                   </option>
                 {/each}
                 {#each data.profiles as p (p.id)}
-                  <option value={p.id} selected={wf.rotation_members?.includes(p.id)}
-                    >{p.name}</option
-                  >
+                  <option value={p.id} selected={wf.rotation_members?.includes(p.id)}>
+                    {p.name}
+                  </option>
                 {/each}
               </select>
               <p class="v2-hint">
@@ -683,6 +702,28 @@
                 converted or closed. When everyone is passed over, the lead stays unassigned.
               </p>
             </div>
+
+            <!-- Missing from an API older than 1.57.0. -->
+            {#if wf.rotation_pass_on !== undefined}
+              <div class="v2-field" hidden={assignmentMode !== 'rotation'}>
+                <label for="rotation_pass_on">When nobody answers in time</label>
+                <select
+                  id="rotation_pass_on"
+                  name="rotation_pass_on"
+                  class="v2-input"
+                  disabled={!canManage}
+                  value={String(wf.rotation_pass_on)}
+                >
+                  <option value="false">Remind the member who has it</option>
+                  <option value="true">Give the lead to the next member</option>
+                </select>
+                <p class="v2-hint">
+                  Needs the waiting reminder, which sets how long is too long, in
+                  <a href={resolve('settings/organization/edit')}>Organization</a>. A lead moves on
+                  once per enquiry.
+                </p>
+              </div>
+            {/if}
           {/if}
 
           {#if isTicket}
@@ -908,7 +949,9 @@
       <div class="wf-snippet">
         <div class="wf-snippet-head">
           <b>script</b>
-          <span class="v2-sub">Inherits your site's styling.</span>
+          <span class="v2-sub">
+            Inherits your site's styling, and records the ad or campaign link on each lead.
+          </span>
           <button type="button" class="v2-btn v2-btn-sm" onclick={() => copy(wf.embed_js, 'js')}>
             {#if copied === 'js'}<Check size={13} />Copied{:else}<Copy size={13} />Copy{/if}
           </button>
@@ -956,7 +999,9 @@
         </div>
       {/if}
 
-      {#if !submissions.length}
+      {#if !canManage}
+        <p class="v2-sub wf-empty">Only an admin can see what people submitted.</p>
+      {:else if !submissions.length}
         <p class="v2-sub wf-empty">
           Nothing submitted yet. Rejected attempts would be listed here too, so an empty list means
           nobody has reached the form at all.
@@ -979,9 +1024,9 @@
                     <div class="v2-table-primary">{relativeTime(s.created_at)}</div>
                     <div class="v2-table-secondary">{shortDate(s.created_at)}</div>
                   </td>
-                  <td data-m="tag"
-                    ><Pill tone={statusTone(s.status)}>{statusLabel(s.status)}</Pill></td
-                  >
+                  <td data-m="tag">
+                    <Pill tone={statusTone(s.status)}>{statusLabel(s.status)}</Pill>
+                  </td>
                   <td data-m="meta">
                     {#if s.case}
                       <a href={resolve(`tickets/${s.case}`)}>{s.case_name}</a>
@@ -998,7 +1043,7 @@
           </table>
         </div>
         {#if data.count > submissions.length}
-          <p class="v2-sub" style="margin-top:10px;font-size:12px">
+          <p class="v2-sub" style="margin-top:10px;font-size:var(--v2-text-sm)">
             Showing the {submissions.length} most recent of
             <span class="v2-num">{count(data.count)}</span>.
           </p>
@@ -1010,7 +1055,7 @@
       <section class="wf-section wf-danger">
         <div>
           <b>Delete this form</b>
-          <p class="v2-sub" style="font-size:12px;margin:4px 0 0;max-width:60ch">
+          <p class="v2-sub" style="font-size:var(--v2-text-sm);margin:4px 0 0;max-width:60ch">
             Removes the form and its submission history. The {recordNoun}s it already created stay
             where they are. Any embed still on your site will stop working.
           </p>
@@ -1042,7 +1087,7 @@
   }
 
   .wf-section-sub {
-    font-size: 12px;
+    font-size: var(--v2-text-sm);
     margin: 4px 0 0;
     max-width: 70ch;
   }
@@ -1050,12 +1095,12 @@
   .wf-ok {
     color: var(--v2-moss);
     font-weight: 550;
-    font-size: 12.5px;
+    font-size: var(--v2-text-sm);
     margin: 0 0 16px;
   }
 
   .wf-empty {
-    font-size: 12.5px;
+    font-size: var(--v2-text-sm);
     padding: 14px 15px;
     border: 1px dashed var(--v2-line);
     border-radius: var(--v2-radius);
@@ -1113,7 +1158,7 @@
     display: inline-flex;
     align-items: center;
     gap: 7px;
-    font-size: 12.5px;
+    font-size: var(--v2-text-sm);
     font-weight: 500;
   }
 
@@ -1136,10 +1181,10 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 44px;
-    min-height: 44px;
+    min-width: var(--v2-tap);
+    min-height: var(--v2-tap);
     border: 1px solid var(--v2-line);
-    border-radius: 8px;
+    border-radius: 6px;
     background: var(--v2-card);
     color: var(--v2-slate);
     cursor: pointer;
@@ -1205,11 +1250,11 @@
     flex-wrap: wrap;
     padding: 9px 12px;
     border-bottom: 1px solid var(--v2-line);
-    font-size: 12.5px;
+    font-size: var(--v2-text-sm);
   }
 
   .wf-snippet-head .v2-sub {
-    font-size: 11.5px;
+    font-size: var(--v2-text-xs);
   }
 
   .wf-snippet-head button {
@@ -1222,7 +1267,7 @@
     margin: 0;
     padding: 11px 12px;
     overflow-x: auto;
-    font-size: 12px;
+    font-size: var(--v2-text-sm);
     background: var(--v2-bg-sunk);
   }
 
@@ -1242,7 +1287,7 @@
     border-radius: var(--v2-radius);
   }
 
-  @media (min-width: 768px) {
+  @media (min-width: 769px) {
     /* The pointer affordance, added at the width where a pointer is likely.
        Below this the up/down buttons are the only reorder, because a drag
        handle on a touch screen competes with the scroll gesture and loses. */

@@ -20,6 +20,7 @@ from django.core.files.base import ContentFile
 from django.db import transaction
 from django.utils.text import get_valid_filename
 
+from automation.capture import CUSTOMER_REPLIED, note_event
 from cases.models import Case, EmailMessage, InboundMailbox
 from common.models import Attachments
 from common.utils import ATTACHMENT_MAX_BYTES, fit_attachment_file_name
@@ -27,7 +28,7 @@ from common.utils import ATTACHMENT_MAX_BYTES, fit_attachment_file_name
 from .contacts import resolve_contact
 from .limits import daily_limit_reached, may_record_drop, sender_limit_reached
 from .parser import ParsedEmail
-from .spam import should_drop
+from .spam import may_acknowledge, should_drop
 from .threading import _SUBJECT_FALLBACK_RE as _SUBJECT_TAG_RE
 from .threading import find_existing_case
 
@@ -198,6 +199,18 @@ def ingest(parsed: ParsedEmail, mailbox: InboundMailbox) -> IngestResult:
         return _received_before(already.row)
 
 
+def _queue_acknowledgment(row: EmailMessage) -> None:
+    from cases.signals import _enqueue_on_commit
+    from cases.tasks import send_ticket_acknowledgment
+
+    row_id, org_id = str(row.id), str(row.org_id)
+    _enqueue_on_commit(
+        lambda: send_ticket_acknowledgment.delay(row_id, org_id),
+        "ticket acknowledgment",
+        row_id,
+    )
+
+
 def _accept(parsed: ParsedEmail, mailbox: InboundMailbox) -> IngestResult:
     with transaction.atomic():
         # Idempotency: if we've already processed this message (provider retry),
@@ -216,7 +229,6 @@ def _accept(parsed: ParsedEmail, mailbox: InboundMailbox) -> IngestResult:
             match.by_header or _sender_is_on_case(parsed, match.case)
         ):
             existing_case = match.case
-        contact = resolve_contact(parsed, mailbox.org)
 
         if existing_case is not None:
             row, created = _record_email_message(
@@ -225,11 +237,9 @@ def _accept(parsed: ParsedEmail, mailbox: InboundMailbox) -> IngestResult:
             if not created:
                 raise _AlreadyRecorded(row)
             _store_attachments(parsed, existing_case)
-            if (
-                contact is not None
-                and not existing_case.contacts.filter(pk=contact.pk).exists()
-            ):
-                existing_case.contacts.add(contact)
+            # The sender is not added to the ticket. Being its contact opens it
+            # in the customer portal and gets every later reply, and a copied
+            # Message-ID proves neither. Staff add a colleague by hand.
             from cases.signals import (
                 emit_email_received_activity,
                 maybe_reopen_for_inbound_email,
@@ -237,6 +247,9 @@ def _accept(parsed: ParsedEmail, mailbox: InboundMailbox) -> IngestResult:
 
             maybe_reopen_for_inbound_email(existing_case, row)
             emit_email_received_activity(existing_case, row)
+            note_event(
+                existing_case.org_id, "ticket", existing_case.pk, CUSTOMER_REPLIED
+            )
             return IngestResult(
                 email_message=row,
                 case=existing_case,
@@ -244,6 +257,7 @@ def _accept(parsed: ParsedEmail, mailbox: InboundMailbox) -> IngestResult:
                 dropped=False,
             )
 
+        contact = resolve_contact(parsed, mailbox.org)
         # New case path. The subject minus any [Case #...] tag becomes the
         # name: a tag here names a case this email was not threaded onto.
         subject = " ".join(_SUBJECT_TAG_RE.sub(" ", parsed.subject or "").split())
@@ -285,6 +299,8 @@ def _accept(parsed: ParsedEmail, mailbox: InboundMailbox) -> IngestResult:
         from cases.signals import emit_email_received_activity
 
         emit_email_received_activity(case, row)
+        if mailbox.send_acknowledgment and may_acknowledge(parsed):
+            _queue_acknowledgment(row)
 
         return IngestResult(
             email_message=row,

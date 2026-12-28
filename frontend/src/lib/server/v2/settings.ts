@@ -18,6 +18,8 @@
  * throw from one of those is a real failure and is left to propagate.
  */
 import { automationSummary } from './automation.js';
+import { validationSummary } from './validation-rules.js';
+import { scoringSummary } from './scoring-rules.js';
 import { getBusinessHours } from './business-hours.js';
 import { getCustomFields } from './custom-fields.js';
 import { getEscalationPolicies } from './escalation.js';
@@ -153,8 +155,10 @@ export async function getSettingsHub(
     webForm,
     helpCenter,
     automation,
+    validationRules,
     leadSources,
-    leadIntakes
+    leadIntakes,
+    scoringRules
   ] = await Promise.all([
     getOrgSettings(event),
     ifOn('tickets', () => getBusinessHours(event)),
@@ -172,10 +176,12 @@ export async function getSettingsHub(
     ifOn('knowledge_base', () => getHelpCenterSettings(event)),
     // Never throws: null when the rules cannot be read, so the hub still loads.
     automationSummary(event),
+    validationSummary(event),
     // Neither throws; false where the API has no such list. Sources are
     // read whatever is switched off: deals use them too.
     leadSourcesSummary(event),
-    ifOn('leads', () => intakesSummary(event))
+    ifOn('leads', () => intakesSummary(event)),
+    ifOn('leads', () => scoringSummary(event))
   ]);
 
   const now = Date.now();
@@ -201,7 +207,9 @@ export async function getSettingsHub(
     webFormTotals: webForm.totals,
     helpCenter,
     automation,
+    validationRules,
     leadSources,
-    leadIntakes
+    leadIntakes,
+    scoringRules
   };
 }

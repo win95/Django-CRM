@@ -9,6 +9,7 @@ import '../../data/api/schema.g.dart' as api;
 import '../../data/models/interaction.dart';
 import '../../data/models/models.dart';
 import '../../data/models/lead_board.dart' show LeadStageRef;
+import '../../data/models/scoring_rule.dart' show pointsText;
 import '../../providers/auth_provider.dart';
 import '../../providers/duplicates_provider.dart';
 import '../../providers/interactions_provider.dart';
@@ -20,6 +21,11 @@ import '../../config/api_config.dart';
 import '../../services/after_tap.dart';
 import '../../services/attachment_upload.dart';
 import '../../services/org_date.dart';
+import '../../services/campaign_text.dart';
+import '../../services/money_format.dart';
+import '../../widgets/common/record_buttons.dart';
+import '../../widgets/common/personal_data_export.dart';
+import '../../widgets/common/record_history.dart';
 import '../../widgets/common/common.dart';
 import '../../widgets/duplicates/duplicates_panel.dart';
 import '../../widgets/interactions/after_tap_logging.dart';
@@ -46,6 +52,7 @@ class _LeadDetailScreenState extends ConsumerState<LeadDetailScreen>
   List<CustomFieldDefinition> _customFieldDefinitions = const [];
   List<AssignableUser> _assignableUsers = const [];
   LeadStageRef? _stage;
+  List<({String name, int points})> _scoreRules = const [];
   bool _canDelete = false;
   bool _isLoading = true;
   bool _isAddingNote = false;
@@ -101,6 +108,7 @@ class _LeadDetailScreenState extends ConsumerState<LeadDetailScreen>
           _customFieldDefinitions = detail.customFieldDefinitions;
           _assignableUsers = detail.assignableUsers;
           _stage = detail.stage;
+          _scoreRules = detail.scoreRules;
           _canDelete = detail.canDelete;
         } else if (isInitialLoad) {
           _notFound = notFound;
@@ -126,6 +134,7 @@ class _LeadDetailScreenState extends ConsumerState<LeadDetailScreen>
         appBar: AppBar(
           leading: IconButton(
             icon: const Icon(LucideIcons.chevronLeft),
+            tooltip: 'Back',
             onPressed: () => context.pop(),
           ),
         ),
@@ -139,6 +148,7 @@ class _LeadDetailScreenState extends ConsumerState<LeadDetailScreen>
         appBar: AppBar(
           leading: IconButton(
             icon: const Icon(LucideIcons.chevronLeft),
+            tooltip: 'Back',
             onPressed: () => context.pop(),
           ),
         ),
@@ -202,10 +212,12 @@ class _LeadDetailScreenState extends ConsumerState<LeadDetailScreen>
                   color: AppColors.textPrimary,
                 ),
               ),
+              tooltip: 'Back',
               onPressed: () => context.pop(),
             ),
             actions: [
               IconButton(
+                tooltip: 'Edit lead',
                 icon: Container(
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
@@ -228,6 +240,7 @@ class _LeadDetailScreenState extends ConsumerState<LeadDetailScreen>
                 },
               ),
               IconButton(
+                tooltip: 'More options',
                 icon: Container(
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
@@ -450,6 +463,8 @@ class _LeadDetailScreenState extends ConsumerState<LeadDetailScreen>
     ].any((s) => s != null && s.trim().isNotEmpty);
     final hasDates =
         lead.lastContacted != null ||
+        (lead.isUnanswered == true && lead.waitingSince != null) ||
+        lead.firstResponseAt != null ||
         lead.nextFollowUp != null ||
         lead.updatedAt != null;
 
@@ -459,10 +474,53 @@ class _LeadDetailScreenState extends ConsumerState<LeadDetailScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          RecordButtons(
+            object: 'lead',
+            recordId: lead.id,
+            record: lead,
+            onDone: _fetchLead,
+          ),
           DuplicatesPanel(module: DuplicateModule.leads, recordId: lead.id),
           // Deal card, most valuable info on a lead. Shown first when present.
           if (hasDeal) ...[
             _buildCard(title: 'Deal', child: _buildDealContent(lead)),
+            const SizedBox(height: 16),
+          ],
+
+          if (lead.score case final score?) ...[
+            _buildCard(
+              title: 'Score $score',
+              child: _scoreRules.isEmpty
+                  ? Text(
+                      'No scoring rule fits this lead yet.',
+                      style: AppTypography.caption.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
+                    )
+                  : Column(
+                      children: [
+                        for (final rule in _scoreRules)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 3),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    rule.name,
+                                    style: AppTypography.body,
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Text(
+                                  pointsText(rule.points),
+                                  style: AppTypography.label,
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+            ),
             const SizedBox(height: 16),
           ],
 
@@ -543,6 +601,9 @@ class _LeadDetailScreenState extends ConsumerState<LeadDetailScreen>
 
           const SizedBox(height: 16),
           RelatedObjectsSection(to: 'lead', recordId: lead.id),
+          const SizedBox(height: 16),
+          RecordHistory(object: 'lead', recordId: lead.id, record: lead),
+          PersonalDataExport(object: 'lead', recordId: lead.id),
           const SizedBox(height: 8),
         ],
       ),
@@ -704,6 +765,24 @@ class _LeadDetailScreenState extends ConsumerState<LeadDetailScreen>
         ),
       );
     }
+    for (final (label, value) in campaignRows(lead.campaignTags)) {
+      addRow(
+        _InfoRow(
+          icon: LucideIcons.megaphone,
+          label: label.toUpperCase(),
+          value: value,
+        ),
+      );
+    }
+    if (lead.consent case final consent?) {
+      addRow(
+        _InfoRow(
+          icon: LucideIcons.mailCheck,
+          label: 'MARKETING',
+          value: consent.text,
+        ),
+      );
+    }
     if (lead.industry != null && lead.industry!.trim().isNotEmpty) {
       addRow(
         _InfoRow(
@@ -736,6 +815,29 @@ class _LeadDetailScreenState extends ConsumerState<LeadDetailScreen>
           icon: LucideIcons.clock,
           label: 'LAST CONTACT',
           value: _formatDate(lead.lastContacted!),
+        ),
+      );
+    }
+    if (lead.isUnanswered == true && lead.waitingSince != null) {
+      final now = ref.read(clockProvider)();
+      addRow(
+        _InfoRow(
+          icon: LucideIcons.hourglass,
+          label: 'WAITING',
+          value: shortElapsed(now.difference(lead.waitingSince!)),
+        ),
+      );
+    }
+    if (lead.firstResponseAt != null) {
+      final elapsed = shortElapsed(
+        lead.firstResponseAt!.difference(lead.createdAt),
+      );
+      final by = lead.firstResponseBy?.trim() ?? '';
+      addRow(
+        _InfoRow(
+          icon: LucideIcons.timer,
+          label: 'FIRST REPLY',
+          value: by.isEmpty ? elapsed : '$elapsed by $by',
         ),
       );
     }
@@ -981,16 +1083,10 @@ class _LeadDetailScreenState extends ConsumerState<LeadDetailScreen>
       'JPY' => '¥',
       _ => '',
     };
-    String body;
-    if (amount.abs() >= 1000000) {
-      body = '${(amount / 1000000).toStringAsFixed(1)}M';
-    } else if (amount.abs() >= 10000) {
-      body = '${(amount / 1000).toStringAsFixed(0)}K';
-    } else if (amount.abs() >= 1000) {
-      body = '${(amount / 1000).toStringAsFixed(1)}K';
-    } else {
-      body = amount.toStringAsFixed(0);
-    }
+    final body = formatCompactMoney(
+      amount,
+      kDecimals: amount.abs() >= 10000 ? 0 : 1,
+    );
     return prefix.isEmpty ? '$code $body' : '$prefix$body';
   }
 
@@ -1152,6 +1248,7 @@ class _LeadDetailScreenState extends ConsumerState<LeadDetailScreen>
                     shape: BoxShape.circle,
                   ),
                   child: IconButton(
+                    tooltip: 'Send note',
                     icon: _isAddingNote
                         ? const SizedBox(
                             width: 20,
@@ -1746,7 +1843,7 @@ class _LeadDetailScreenState extends ConsumerState<LeadDetailScreen>
       builder: (dialogContext) => AlertDialog(
         title: const Text('Delete Lead?'),
         content: const Text(
-          'This action cannot be undone. Are you sure you want to delete this lead?',
+          'You can restore it from the recycle bin within 30 days.',
         ),
         actions: [
           TextButton(

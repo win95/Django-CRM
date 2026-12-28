@@ -16,6 +16,9 @@ const {
   tryRule,
   listRuns,
   reorderRules,
+  recordButtons,
+  clickButton,
+  BUTTON_GONE,
   automationSummary,
   NOT_AVAILABLE,
   ruleBody,
@@ -170,6 +173,29 @@ describe('automationSummary', () => {
 });
 
 describe('ruleBody', () => {
+  it('sends the days of a date trigger, and no wait with it', () => {
+    const trigger = { event: 'date', field: 'closed_on', days: -1 };
+    const body = ruleBody({ trigger, wait_hours: 24 }, { create: false });
+    expect(body.trigger).toEqual(trigger);
+    expect(body.wait_hours).toBeNull();
+  });
+
+  it('sends the day of a schedule, every day included, and no wait with it', () => {
+    for (const weekday of [0, null]) {
+      const trigger = { event: 'schedule', weekday };
+      const body = ruleBody({ trigger, wait_hours: 24 }, { create: false });
+      expect(body.trigger).toEqual(trigger);
+      expect(body.wait_hours).toBeNull();
+    }
+  });
+
+  it('sends the wait, and none on a button', () => {
+    const sent = (event: string) =>
+      ruleBody({ trigger: { event }, wait_hours: 24 }, { create: false }).wait_hours;
+    expect(sent('created')).toBe(24);
+    expect(sent('button')).toBeNull();
+  });
+
   const raw = () => ({
     name: 'A',
     object_key: 'deal',
@@ -212,7 +238,8 @@ describe('ruleBody', () => {
             person: 'p',
             x: 1
           },
-          { type: 'webhook', endpoint: 'e', x: 1 }
+          { type: 'webhook', endpoint: 'e', x: 1 },
+          { type: 'change_tags', add: ['a'], remove: ['b'], x: 1 }
         ]
       },
       { create: false }
@@ -228,7 +255,8 @@ describe('ruleBody', () => {
         assign_to: 'me',
         person: 'p'
       },
-      { type: 'webhook', endpoint: 'e' }
+      { type: 'webhook', endpoint: 'e' },
+      { type: 'change_tags', add: ['a'], remove: ['b'] }
     ]);
   });
 
@@ -327,5 +355,53 @@ describe('ruleErrors', () => {
     const out = ruleErrors(status(500, {}));
     expect(out.rows).toEqual({});
     expect(typeof out.general).toBe('string');
+  });
+});
+
+describe('record buttons', () => {
+  const click = () => clickButton(event, ID, ID, 'Budget');
+
+  it('asks for one record and answers its buttons', async () => {
+    const button = { id: ID, label: 'Qualify', confirm: false, ask: null };
+    apiRequest.mockResolvedValue({ results: [button] });
+    expect(await recordButtons(event, 'obj:site visit', ID)).toEqual([button]);
+    expect(apiRequest.mock.calls[0][0]).toBe(
+      `/automation/buttons/?object=obj%3Asite+visit&record=${ID}`
+    );
+  });
+
+  it('shows none when they cannot be read', async () => {
+    apiRequest.mockRejectedValueOnce(status(404));
+    expect(await recordButtons(event, 'lead', ID)).toEqual([]);
+  });
+
+  it('refuses an id that is not one before calling the API', async () => {
+    await expect(recordButtons(event, 'lead', '../rules')).rejects.toMatchObject({ status: 404 });
+    await expect(clickButton(event, 'x', ID, '')).rejects.toMatchObject({ status: 404 });
+    await expect(clickButton(event, ID, 'x', '')).rejects.toMatchObject({ status: 404 });
+    expect(apiRequest).not.toHaveBeenCalled();
+  });
+
+  it('sends the record and the answer', async () => {
+    apiRequest.mockResolvedValue({ status: 'done' });
+    expect(await click()).toBeNull();
+    const [path, options] = apiRequest.mock.calls[0];
+    expect(path).toBe(`/automation/buttons/${ID}/click/`);
+    expect(options).toMatchObject({ method: 'POST', body: { record_id: ID, answer: 'Budget' } });
+  });
+
+  it("answers the API's refusal in its own words", async () => {
+    apiRequest.mockRejectedValueOnce(status(409, { detail: 'Needs an amount.' }));
+    expect(await click()).toBe('Needs an amount.');
+    apiRequest.mockRejectedValueOnce(status(404));
+    expect(await click()).toBe(BUTTON_GONE);
+  });
+});
+
+describe('a button trigger in a rule body', () => {
+  it('keeps its settings', () => {
+    const trigger = { event: 'button', label: 'Go', who: 'admins', confirm: true, ask: null };
+    const body = ruleBody({ name: 'R', trigger: { ...trigger, org: 'x' } }, { create: false });
+    expect(body.trigger).toEqual(trigger);
   });
 });

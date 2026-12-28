@@ -90,16 +90,17 @@
   {#if data.pages > 1}
     <nav class="pager" aria-label="Pages">
       {#if data.page > 1}
-        <a href="{resolve(`help-center/${data.slug}`)}{pageQuery(data.page - 1)}" rel="prev"
-          >Previous</a
-        >
+        <a href="{resolve(`help-center/${data.slug}`)}{pageQuery(data.page - 1)}" rel="prev">
+          Previous
+        </a>
       {:else}
         <span></span>
       {/if}
       <span class="where">Page {data.page} of {data.pages}</span>
       {#if data.page < data.pages}
-        <a href="{resolve(`help-center/${data.slug}`)}{pageQuery(data.page + 1)}" rel="next">Next</a
-        >
+        <a href="{resolve(`help-center/${data.slug}`)}{pageQuery(data.page + 1)}" rel="next">
+          Next
+        </a>
       {:else}
         <span></span>
       {/if}
@@ -128,7 +129,7 @@
     font-size: 16px;
     padding: 10px 11px;
     border: 1px solid var(--v2-rule, #d1d5db);
-    border-radius: 8px;
+    border-radius: 6px;
     background: #fff;
     color: inherit;
   }
@@ -137,7 +138,7 @@
     padding: 0 16px;
     font-size: 14px;
     border: 0;
-    border-radius: 8px;
+    border-radius: 6px;
     background: var(--v2-ink, #111827);
     color: #fff;
     cursor: pointer;
@@ -166,7 +167,7 @@
     gap: 4px;
     padding: 14px 16px;
     border: 1px solid var(--v2-rule, #e5e7eb);
-    border-radius: 10px;
+    border-radius: var(--v2-radius);
     text-decoration: none;
     color: inherit;
     overflow-wrap: anywhere;
@@ -202,7 +203,7 @@
     min-height: 44px;
     padding: 0 14px;
     border: 1px solid var(--v2-rule, #d1d5db);
-    border-radius: 8px;
+    border-radius: 6px;
     font-size: 14px;
     text-decoration: none;
     color: inherit;

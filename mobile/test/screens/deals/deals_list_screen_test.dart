@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:bottle_crm/config/api_config.dart';
 import 'package:bottle_crm/core/theme/theme.dart';
 import 'package:bottle_crm/data/models/auth_response.dart';
 import 'package:bottle_crm/data/models/deal_board.dart';
@@ -6,10 +9,13 @@ import 'package:bottle_crm/providers/auth_provider.dart';
 import 'package:bottle_crm/providers/deal_pipelines_provider.dart';
 import 'package:bottle_crm/providers/deals_provider.dart';
 import 'package:bottle_crm/screens/deals/deals_list_screen.dart';
+import 'package:bottle_crm/services/api_service.dart';
+import 'package:bottle_crm/services/org_date.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -96,6 +102,63 @@ void main() {
       expect(dealsNotifier.stageUpdates, [('deal-prospecting', 'DEMO_BOOKED')]);
       // The card changes column at once.
       expect(find.text('No deals in Prospecting'), findsOneWidget);
+    });
+
+    testWidgets('a drop on a won stage asks which day it closed', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1600, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      final dealsNotifier = _FakeDealsNotifier(DealsListData());
+      await tester.pumpWidget(
+        _testApp(dealsNotifier, board: _boardOf([_deal(stage: _demo)])),
+      );
+      await tester.pumpAndSettle();
+
+      await _scrollBoardOneColumn(tester);
+      await _dragDealToStage(tester, 'Demo booked Deal', 2);
+      expect(dealsNotifier.stageUpdates, isEmpty);
+      expect(find.text('Closed on'), findsOneWidget);
+      await tester.tap(find.text('Mark Won'));
+      await tester.pumpAndSettle();
+
+      expect(dealsNotifier.stageUpdates, [('deal-demo-booked', 'SIGNED')]);
+      expect(dealsNotifier.closedOns, [orgToday()]);
+
+      // Undo reopens it and puts the expected date back.
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(dealsNotifier.stageUpdates.last, (
+        'deal-demo-booked',
+        'DEMO_BOOKED',
+      ));
+      expect(dealsNotifier.closedOns.last, isNull);
+      expect(dealsNotifier.closeDates, [
+        ('deal-demo-booked', DateTime(2026, 6, 1)),
+      ]);
+    });
+
+    testWidgets('cancelling a drop on a won stage moves nothing', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1600, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      final dealsNotifier = _FakeDealsNotifier(DealsListData());
+      await tester.pumpWidget(
+        _testApp(dealsNotifier, board: _boardOf([_deal(stage: _demo)])),
+      );
+      await tester.pumpAndSettle();
+
+      await _scrollBoardOneColumn(tester);
+      await _dragDealToStage(tester, 'Demo booked Deal', 2);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
+      expect(dealsNotifier.stageUpdates, isEmpty);
     });
 
     testWidgets('clears the selection after a successful move', (tester) async {
@@ -315,6 +378,109 @@ void main() {
       expect(board.fetches, before);
     });
 
+    testWidgets('a selection moves in one request, asking when it closes', (
+      tester,
+    ) async {
+      final client = _RecordingClient();
+      ApiService().setClientForTesting(client);
+      addTearDown(() => ApiService().setClientForTesting(http.Client()));
+      await tester.pumpWidget(
+        _testApp(
+          _FakeDealsNotifier(
+            DealsListData(
+              deals: [
+                _deal(id: 'a', title: 'Deal A', stage: _prospecting),
+                _deal(id: 'b', title: 'Deal B', stage: _prospecting),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _switchToListView(tester);
+      await tester.longPress(find.text('Deal A'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Deal B'));
+      await tester.pumpAndSettle();
+      expect(find.text('2 selected'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Change stage'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Closed Lost').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('The closing date each has, or today'));
+      await tester.pumpAndSettle();
+
+      final (url, body) = client.posts.single;
+      expect(url, '${ApiConfig.opportunities}bulk/update/');
+      expect((body['ids'] as List).toSet(), {'a', 'b'});
+      expect(body['fields'], {'stage': 'CLOSED_LOST'});
+      expect(find.text('2 updated'), findsOneWidget);
+      expect(find.text('2 selected'), findsNothing);
+    });
+
+    testWidgets('the list can select every match, the board cannot', (
+      tester,
+    ) async {
+      final client = _RecordingClient();
+      ApiService().setClientForTesting(client);
+      addTearDown(() => ApiService().setClientForTesting(http.Client()));
+      await tester.pumpWidget(
+        _testApp(
+          _FakeDealsNotifier(
+            DealsListData(
+              deals: [_deal(id: 'a', title: 'Deal A', stage: _prospecting)],
+              totalCount: 3,
+            ),
+          ),
+          board: _boardOf([
+            _deal(id: 'a', title: 'Deal A', stage: _prospecting),
+          ]),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.text('Deal A')),
+      );
+      await tester.pump(kLongPressTimeout + const Duration(milliseconds: 100));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(find.text('1 selected'), findsOneWidget);
+      expect(find.textContaining('Select all'), findsNothing);
+      await tester.tap(find.byTooltip('Clear selection'));
+      await tester.pumpAndSettle();
+
+      await _switchToListView(tester);
+      await tester.longPress(find.text('Deal A'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Select all 3 deals'));
+      await tester.pumpAndSettle();
+      expect(find.text('3 selected'), findsOneWidget);
+      await tester.tap(find.byTooltip('Delete'));
+      await tester.pumpAndSettle();
+      expect(find.text('Delete 3 deals?'), findsOneWidget);
+    });
+
+    testWidgets('unpicking the last deal leaves selection mode', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _testApp(
+          _FakeDealsNotifier(
+            DealsListData(deals: [_deal(stage: _prospecting)]),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _switchToListView(tester);
+      await tester.longPress(find.text('Prospecting Deal'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('More actions'), findsOneWidget);
+      await tester.tap(find.text('Prospecting Deal'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('More actions'), findsNothing);
+    });
+
     testWidgets('loads the next page when list view is scrolled near the end', (
       tester,
     ) async {
@@ -389,6 +555,7 @@ final _partners = DealPipeline.fromJson({
 });
 
 final _prospecting = _pipeline.stages[0];
+final _demo = _pipeline.stages[1];
 final _lost = _pipeline.stages[3];
 
 Widget _testApp(
@@ -412,6 +579,15 @@ Widget _testApp(
 
 Future<void> _switchToListView(WidgetTester tester) async {
   await tester.tap(find.byType(IconButton).at(1));
+  await tester.pumpAndSettle();
+}
+
+/// Brings the second column to the left edge, with the third beside it.
+Future<void> _scrollBoardOneColumn(WidgetTester tester) async {
+  await tester.drag(
+    find.byType(DragTarget<Deal>).first,
+    const Offset(-1372, 0),
+  );
   await tester.pumpAndSettle();
 }
 
@@ -495,6 +671,8 @@ class _FakeDealsNotifier extends DealsNotifier {
   final DealsListData initialData;
   final String? updateError;
   final List<(String id, String code)> stageUpdates = [];
+  final List<DateTime?> closedOns = [];
+  final List<(String id, DateTime? date)> closeDates = [];
   final List<String> pipelineChoices = [];
   int loadMoreCalls = 0;
 
@@ -519,12 +697,23 @@ class _FakeDealsNotifier extends DealsNotifier {
   @override
   Future<({String? error, bool success})> updateDealStage(
     String id,
-    DealPipelineStage stage,
-  ) async {
+    DealPipelineStage stage, {
+    DateTime? closedOn,
+  }) async {
     stageUpdates.add((id, stage.code));
+    closedOns.add(closedOn);
     if (updateError != null) {
       return (success: false, error: updateError);
     }
+    return (success: true, error: null);
+  }
+
+  @override
+  Future<({String? error, bool success})> setCloseDate(
+    String id,
+    DateTime? date,
+  ) async {
+    closeDates.add((id, date));
     return (success: true, error: null);
   }
 }
@@ -554,4 +743,38 @@ class _FakeAuthNotifier extends AuthNotifier {
       isAuthenticated: true,
     );
   }
+}
+
+/// Answers every bulk update as done, and "select all" with three deals.
+class _RecordingClient extends http.BaseClient {
+  final List<(String url, Map<String, dynamic> body)> posts = [];
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    if (request.method == 'GET') {
+      return _answer(request, {
+        'count': 3,
+        'ids': ['a', 'b', 'c'],
+      });
+    }
+    final body =
+        jsonDecode(utf8.decode(await request.finalize().toBytes()))
+            as Map<String, dynamic>;
+    posts.add((request.url.toString(), body));
+    return _answer(request, {
+      'error': false,
+      'updated': (body['ids'] as List).length,
+      'results': [
+        for (final id in body['ids'] as List) {'id': id, 'status': 'updated'},
+      ],
+    });
+  }
+
+  http.StreamedResponse _answer(http.BaseRequest request, Object reply) =>
+      http.StreamedResponse(
+        Stream.value(utf8.encode(jsonEncode(reply))),
+        200,
+        headers: {'content-type': 'application/json'},
+        request: request,
+      );
 }

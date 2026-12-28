@@ -12,14 +12,19 @@ import '../../providers/deals_provider.dart';
 import '../../providers/interactions_provider.dart';
 import '../../providers/lead_sources_provider.dart';
 import '../../providers/invoices_provider.dart';
+import '../invoices/invoice_format.dart' show money;
 import '../../providers/org_modules_provider.dart';
 import '../../routes/app_router.dart';
 import '../../config/api_config.dart';
 import '../../services/attachment_upload.dart';
+import '../../services/campaign_text.dart';
+import '../../widgets/common/record_buttons.dart';
+import '../../widgets/common/record_history.dart';
 import '../../widgets/cards/deal_aging_badge.dart';
 import '../../widgets/common/common.dart';
 import '../../widgets/interactions/after_tap_logging.dart';
 import '../../widgets/interactions/record_timeline.dart';
+import '../../widgets/misc/confirm_deal_close.dart';
 import '../../widgets/misc/stage_stepper.dart';
 import '../../widgets/objects/related_objects_section.dart';
 
@@ -136,6 +141,7 @@ class _DealDetailScreenState extends ConsumerState<DealDetailScreen>
         appBar: AppBar(
           leading: IconButton(
             icon: const Icon(LucideIcons.chevronLeft),
+            tooltip: 'Back',
             onPressed: () => context.pop(),
           ),
         ),
@@ -148,6 +154,7 @@ class _DealDetailScreenState extends ConsumerState<DealDetailScreen>
         appBar: AppBar(
           leading: IconButton(
             icon: const Icon(LucideIcons.chevronLeft),
+            tooltip: 'Back',
             onPressed: () => context.pop(),
           ),
         ),
@@ -175,6 +182,7 @@ class _DealDetailScreenState extends ConsumerState<DealDetailScreen>
     // Header content: title + account chip + amount + badge row. Slightly
     // shorter than lead detail because we don't render avatars or a quick-
     // action row (deals don't expose contact-level email/phone here).
+    // The 48px tab bar is laid over the bottom of this height, so it is counted.
     // The title may take two lines, and a long one at a large text size
     // overflowed the fixed height, so its measured second line is added.
     final titleLines =
@@ -187,7 +195,7 @@ class _DealDetailScreenState extends ConsumerState<DealDetailScreen>
             .computeLineMetrics();
     final secondTitleLine = titleLines.length > 1 ? titleLines[1].height : 0.0;
     final expandedHeight =
-        230 + (60 * (textScale - 1.0).clamp(0.0, 1.0)) + secondTitleLine;
+        280 + (130 * (textScale - 1.0).clamp(0.0, 1.0)) + secondTitleLine;
 
     return Scaffold(
       backgroundColor: AppColors.surface,
@@ -199,14 +207,17 @@ class _DealDetailScreenState extends ConsumerState<DealDetailScreen>
             backgroundColor: AppColors.primary50,
             leading: IconButton(
               icon: _headerIconBackground(LucideIcons.chevronLeft),
+              tooltip: 'Back',
               onPressed: () => context.pop(),
             ),
             actions: [
               IconButton(
+                tooltip: 'Edit deal',
                 icon: _headerIconBackground(LucideIcons.pencil),
                 onPressed: _navigateToEdit,
               ),
               IconButton(
+                tooltip: 'More options',
                 icon: _headerIconBackground(LucideIcons.moreVertical),
                 onPressed: _showMoreOptions,
               ),
@@ -284,7 +295,7 @@ class _DealDetailScreenState extends ConsumerState<DealDetailScreen>
       ),
       child: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 56, 20, 12),
+          padding: const EdgeInsets.fromLTRB(20, 56, 20, 60),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisAlignment: MainAxisAlignment.end,
@@ -398,7 +409,11 @@ class _DealDetailScreenState extends ConsumerState<DealDetailScreen>
       );
     }
 
-    return Wrap(spacing: 6, runSpacing: 6, children: chips);
+    // One line that scrolls: a second row of chips has no height set aside.
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(spacing: 6, children: chips),
+    );
   }
 
   // ===========================================================================
@@ -426,6 +441,12 @@ class _DealDetailScreenState extends ConsumerState<DealDetailScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          RecordButtons(
+            object: 'deal',
+            recordId: deal.id,
+            record: deal,
+            onDone: _fetchDeal,
+          ),
           // Stage stepper. A lost deal gets a banner inside the widget.
           if (_pipeline != null)
             StageStepper(
@@ -554,6 +575,8 @@ class _DealDetailScreenState extends ConsumerState<DealDetailScreen>
           _buildCard(title: 'Metadata', child: _buildMetadataContent(deal)),
           const SizedBox(height: 16),
           RelatedObjectsSection(to: 'deal', recordId: deal.id),
+          const SizedBox(height: 16),
+          RecordHistory(object: 'deal', recordId: deal.id, record: deal),
           const SizedBox(height: 8),
         ],
       ),
@@ -572,10 +595,14 @@ class _DealDetailScreenState extends ConsumerState<DealDetailScreen>
               '$clamped%',
               style: AppTypography.h3.copyWith(color: _probabilityColor(deal)),
             ),
-            Text(
-              _probabilityHint(deal),
-              style: AppTypography.caption.copyWith(
-                color: AppColors.textTertiary,
+            const SizedBox(width: 12),
+            Flexible(
+              child: Text(
+                _probabilityHint(deal),
+                textAlign: TextAlign.end,
+                style: AppTypography.caption.copyWith(
+                  color: AppColors.textTertiary,
+                ),
               ),
             ),
           ],
@@ -683,7 +710,7 @@ class _DealDetailScreenState extends ConsumerState<DealDetailScreen>
                   ),
                 ),
                 Text(
-                  _formatMoney(product.netTotal, deal.currency),
+                  money(product.netTotal, deal.currency.symbol),
                   style: AppTypography.label.copyWith(
                     fontWeight: FontWeight.w600,
                   ),
@@ -702,7 +729,7 @@ class _DealDetailScreenState extends ConsumerState<DealDetailScreen>
               ),
             ),
             Text(
-              _formatMoney(total, deal.currency),
+              money(total, deal.currency.symbol),
               style: AppTypography.label.copyWith(fontWeight: FontWeight.w600),
             ),
           ],
@@ -760,9 +787,13 @@ class _DealDetailScreenState extends ConsumerState<DealDetailScreen>
         children: [
           Icon(LucideIcons.userX, size: 20, color: AppColors.gray400),
           const SizedBox(width: 12),
-          Text(
-            'Unassigned',
-            style: AppTypography.body.copyWith(color: AppColors.textSecondary),
+          Flexible(
+            child: Text(
+              'Unassigned',
+              style: AppTypography.body.copyWith(
+                color: AppColors.textSecondary,
+              ),
+            ),
           ),
         ],
       );
@@ -789,6 +820,12 @@ class _DealDetailScreenState extends ConsumerState<DealDetailScreen>
         label: 'CREATED ON',
         value: _formatDate(deal.createdAt),
       ),
+      for (final (label, value) in campaignRows(deal.campaignTags))
+        _InfoRow(
+          icon: LucideIcons.megaphone,
+          label: label.toUpperCase(),
+          value: value,
+        ),
     ];
     if (deal.isClosed) {
       rows.add(
@@ -967,6 +1004,7 @@ class _DealDetailScreenState extends ConsumerState<DealDetailScreen>
                     shape: BoxShape.circle,
                   ),
                   child: IconButton(
+                    tooltip: 'Send note',
                     icon: _isAddingNote
                         ? const SizedBox(
                             width: 20,
@@ -1278,7 +1316,7 @@ class _DealDetailScreenState extends ConsumerState<DealDetailScreen>
                   color: AppColors.danger600,
                   onPressed: _isUpdatingStage
                       ? null
-                      : () => _handleMarkLost(lost),
+                      : () => _confirmStageChange(lost),
                 ),
             ],
           ),
@@ -1331,6 +1369,12 @@ class _DealDetailScreenState extends ConsumerState<DealDetailScreen>
   Future<void> _confirmStageChange(DealPipelineStage newStage) async {
     if (_deal == null) return;
     if (newStage.code == _deal!.stage) return;
+    if (newStage.isClosed) {
+      final closedOn = await confirmDealClose(context, _deal!, newStage);
+      if (closedOn == null || !mounted) return;
+      await _changeStage(newStage, closedOn: closedOn);
+      return;
+    }
     final isReopen = _deal!.isLost && newStage.isOpen;
     final dialogTitle = isReopen
         ? 'Reopen as ${newStage.label}?'
@@ -1360,37 +1404,15 @@ class _DealDetailScreenState extends ConsumerState<DealDetailScreen>
     await _changeStage(newStage);
   }
 
-  Future<void> _handleMarkLost(DealPipelineStage lost) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Mark as Lost?'),
-        content: const Text('Are you sure you want to mark this deal as lost?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(
-              'Mark Lost',
-              style: TextStyle(color: AppColors.danger600),
-            ),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true) return;
-    await _changeStage(lost);
-  }
-
-  Future<void> _changeStage(DealPipelineStage newStage) async {
+  Future<void> _changeStage(
+    DealPipelineStage newStage, {
+    DateTime? closedOn,
+  }) async {
     if (_isUpdatingStage) return;
     setState(() => _isUpdatingStage = true);
     final result = await ref
         .read(dealsProvider.notifier)
-        .updateDealStage(widget.dealId, newStage);
+        .updateDealStage(widget.dealId, newStage, closedOn: closedOn);
     if (!mounted) return;
     setState(() => _isUpdatingStage = false);
     if (result.success) {
@@ -1492,7 +1514,9 @@ class _DealDetailScreenState extends ConsumerState<DealDetailScreen>
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Delete Deal?'),
-        content: const Text('This action cannot be undone.'),
+        content: const Text(
+          'You can restore it from the recycle bin within 30 days.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -1551,10 +1575,12 @@ class _DealDetailScreenState extends ConsumerState<DealDetailScreen>
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                title.toUpperCase(),
-                style: AppTypography.overline.copyWith(
-                  color: AppColors.textSecondary,
+              Flexible(
+                child: Text(
+                  title.toUpperCase(),
+                  style: AppTypography.overline.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
                 ),
               ),
               ?action,
@@ -1599,18 +1625,7 @@ class _DealDetailScreenState extends ConsumerState<DealDetailScreen>
   /// Format the deal's main amount using the deal's own currency (not the
   /// org default). Opportunities can be in any currency.
   String _formatDealAmount(Deal deal) =>
-      _formatMoney(deal.value, deal.currency);
-
-  String _formatMoney(double value, Currency currency) {
-    final symbol = currency.symbol;
-    if (value.abs() >= 1000000) {
-      return '$symbol${(value / 1000000).toStringAsFixed(1)}M';
-    }
-    if (value.abs() >= 1000) {
-      return '$symbol${(value / 1000).toStringAsFixed(0)}K';
-    }
-    return '$symbol${value.toStringAsFixed(0)}';
-  }
+      money(deal.value, deal.currency.symbol);
 
   String _formatDate(DateTime date) {
     const months = [

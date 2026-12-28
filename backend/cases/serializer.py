@@ -28,12 +28,19 @@ from cases.models import (
 from cases.parent_guards import check_parent_link
 from cases.routing import compile_pattern
 from cases.workflow import (
+    DEFAULT_FIRST_RESPONSE_SLA,
+    DEFAULT_RESOLUTION_SLA,
     DUPLICATE_BY_MERGE_ONLY,
     duplicate_refusal,
     merged_status_refusal,
 )
 from common.models import Profile, Teams
-from common.modules import module_is_available, module_off_message, org_of
+from common.modules import (
+    may_show_module,
+    module_is_available,
+    module_off_message,
+    org_of,
+)
 from common.permissions import is_org_admin
 from common.serializer import (
     OrganizationSerializer,
@@ -196,7 +203,7 @@ class CaseRowsListSerializer(SharedCalendarListSerializer):
             timed = {}
             for case in cases:
                 if case.org_id not in timed:
-                    timed[case.org_id] = module_is_available(org_of(case), "timesheet")
+                    timed[case.org_id] = may_show_module(org_of(case), "timesheet")
             summaries = time_summaries([c for c in cases if timed[c.org_id]])
             for case in cases:
                 case._child_count = counts.get(case.pk, 0)
@@ -278,7 +285,7 @@ class CaseSerializer(serializers.ModelSerializer):
         # the same function for itself. Null while the timesheet is off.
         if hasattr(obj, "_time_summary"):
             return obj._time_summary
-        if not module_is_available(org_of(obj), "timesheet"):
+        if not may_show_module(org_of(obj), "timesheet"):
             return None
         return time_summaries([obj]).get(obj.pk) or _no_time()
 
@@ -810,6 +817,7 @@ class EscalationPolicySerializer(serializers.ModelSerializer):
             "first_response_hours",
             "resolution_hours",
             "next_response_hours",
+            "warn_minutes",
             "first_response_action",
             "resolution_action",
             "first_response_target",
@@ -852,7 +860,29 @@ class EscalationPolicySerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError(
                     {"priority": f"Policy already exists for priority {priority}."}
                 )
+        self._validate_warning(attrs, priority)
         return attrs
+
+    def _validate_warning(self, attrs, priority):
+        """A warning as long as the target would go out as the ticket opens."""
+
+        def value(field):
+            return attrs.get(field, getattr(self.instance, field, None))
+
+        minutes = value("warn_minutes")
+        if minutes is None:
+            return
+        shortest = min(
+            value("first_response_hours") or DEFAULT_FIRST_RESPONSE_SLA[priority],
+            value("resolution_hours") or DEFAULT_RESOLUTION_SLA[priority],
+        )
+        if minutes >= shortest * 60:
+            raise serializers.ValidationError(
+                {
+                    "warn_minutes": "The warning must be shorter than the shortest "
+                    f"target, {shortest} hour{'' if shortest == 1 else 's'}."
+                }
+            )
 
 
 class InboundMailboxSerializer(serializers.ModelSerializer):
@@ -907,6 +937,7 @@ class InboundMailboxSerializer(serializers.ModelSerializer):
             "default_assignee",
             "default_assignee_id",
             "is_active",
+            "send_acknowledgment",
             "creates",
             "lead_source",
             "lead_source_detail",

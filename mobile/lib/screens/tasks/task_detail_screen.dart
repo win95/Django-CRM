@@ -13,8 +13,12 @@ import '../../providers/tasks_provider.dart';
 import '../../providers/tickets_provider.dart';
 import '../../config/api_config.dart';
 import '../../services/attachment_upload.dart';
+import '../../routes/app_routes.dart';
+import '../../widgets/common/record_buttons.dart';
+import '../../widgets/common/record_history.dart';
 import '../../widgets/common/common.dart';
 import '../../widgets/objects/related_objects_section.dart';
+import '../../widgets/tasks/delete_task_dialog.dart';
 
 /// Task Detail Screen
 /// Shows task info with actions: Edit, Complete, Delete
@@ -53,25 +57,38 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
     super.dispose();
   }
 
-  Future<void> _fetchTask() async {
-    setState(() {
-      _isLoading = true;
-      _error = null;
-    });
+  /// Loads the task. A quiet reload (pull to refresh) keeps the current
+  /// content on screen and leaves it as it is if the request fails.
+  Future<void> _fetchTask({bool quiet = false}) async {
+    if (!quiet) {
+      setState(() {
+        _isLoading = true;
+        _error = null;
+      });
+    }
 
     final detail = await ref
         .read(tasksProvider.notifier)
         .getTaskDetail(widget.taskId);
 
-    if (mounted) {
-      setState(() {
-        _isLoading = false;
-        _detail = detail;
-        if (detail == null) {
-          _error = 'Failed to load task';
-        }
-      });
+    if (!mounted) return;
+    if (quiet && detail == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Failed to refresh task'),
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: AppColors.danger600,
+        ),
+      );
+      return;
     }
+    setState(() {
+      _isLoading = false;
+      _detail = detail;
+      if (detail == null) {
+        _error = 'Failed to load task';
+      }
+    });
   }
 
   @override
@@ -82,6 +99,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
         appBar: AppBar(
           leading: IconButton(
             icon: const Icon(LucideIcons.chevronLeft),
+            tooltip: 'Back',
             onPressed: () => context.pop(),
           ),
         ),
@@ -95,6 +113,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
         appBar: AppBar(
           leading: IconButton(
             icon: const Icon(LucideIcons.chevronLeft),
+            tooltip: 'Back',
             onPressed: () => context.pop(),
           ),
         ),
@@ -129,11 +148,15 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
       body: Column(
         children: [
           Expanded(
-            child: CustomScrollView(
-              slivers: [
-                _buildSliverAppBar(),
-                SliverToBoxAdapter(child: _buildContent()),
-              ],
+            child: RefreshIndicator(
+              onRefresh: () => _fetchTask(quiet: true),
+              child: CustomScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                slivers: [
+                  _buildSliverAppBar(),
+                  SliverToBoxAdapter(child: _buildContent()),
+                ],
+              ),
             ),
           ),
           _buildBottomActions(),
@@ -160,10 +183,12 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
             color: AppColors.textPrimary,
           ),
         ),
+        tooltip: 'Back',
         onPressed: () => context.pop(),
       ),
       actions: [
         IconButton(
+          tooltip: 'Edit task',
           icon: Container(
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
@@ -184,6 +209,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
           },
         ),
         IconButton(
+          tooltip: 'More options',
           icon: Container(
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
@@ -344,6 +370,12 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          RecordButtons(
+            object: 'task',
+            recordId: task.id,
+            record: task,
+            onDone: () => _fetchTask(quiet: true),
+          ),
           if (task.description != null && task.description!.isNotEmpty) ...[
             _buildCard(
               title: 'Description',
@@ -358,6 +390,17 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
             ),
             const SizedBox(height: 16),
           ],
+
+          if (task.contacts.isNotEmpty) ...[
+            _buildPeopleCard(task.contacts),
+            const SizedBox(height: 16),
+          ],
+
+          if (task.parentId != null)
+            _buildParentCard(task)
+          else
+            _buildSubtasksCard(_detail?.subtasks ?? const []),
+          const SizedBox(height: 16),
 
           if (related != null) ...[
             _buildRelatedCard(related),
@@ -476,6 +519,8 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
             ),
           ),
 
+          const SizedBox(height: 16),
+          RecordHistory(object: 'task', recordId: task.id, record: task),
           const SizedBox(height: 100),
         ],
       ),
@@ -587,6 +632,138 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
     return null;
   }
 
+  Widget _buildParentCard(Task task) {
+    final open = _detail?.canOpenParent ?? false;
+    return _buildCard(
+      title: 'Part of',
+      icon: LucideIcons.listTree,
+      child: InkWell(
+        onTap: open ? () => _openTask(task.parentId!) : null,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(task.parentTitle, style: AppTypography.label),
+              ),
+              if (open)
+                Icon(
+                  LucideIcons.chevronRight,
+                  size: 20,
+                  color: AppColors.textTertiary,
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSubtasksCard(List<Task> subtasks) {
+    final done = subtasks.where((t) => t.completed).length;
+    return _buildCard(
+      title: subtasks.isEmpty
+          ? 'Subtasks'
+          : 'Subtasks: $done of ${subtasks.length} done',
+      icon: LucideIcons.listTree,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final subtask in subtasks) _buildSubtaskRow(subtask),
+          TextButton.icon(
+            onPressed: () async {
+              final added = await context.push(
+                '/tasks/create?parent=${widget.taskId}',
+              );
+              if (added == true && mounted) await _fetchTask(quiet: true);
+            },
+            icon: const Icon(LucideIcons.plus, size: 16),
+            label: const Text('Add subtask'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSubtaskRow(Task subtask) {
+    final due = subtask.dueDate;
+    return Row(
+      children: [
+        IconButton(
+          tooltip: subtask.completed
+              ? 'Reopen ${subtask.title}'
+              : 'Complete ${subtask.title}',
+          icon: Icon(
+            subtask.completed ? LucideIcons.checkCircle2 : LucideIcons.circle,
+            size: 20,
+            color: subtask.completed
+                ? AppColors.success600
+                : AppColors.textTertiary,
+          ),
+          onPressed: _isUpdating ? null : () => _toggleSubtask(subtask),
+        ),
+        Expanded(
+          child: InkWell(
+            onTap: () => _openTask(subtask.id),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    subtask.title,
+                    style: AppTypography.label.copyWith(
+                      decoration: subtask.completed
+                          ? TextDecoration.lineThrough
+                          : null,
+                    ),
+                  ),
+                  Text(
+                    [
+                      if (due != null) _formatDueDate(due),
+                      subtask.assignedToName,
+                    ].join(' · '),
+                    style: AppTypography.caption.copyWith(
+                      color: subtask.isOverdue && !subtask.isDueToday
+                          ? AppColors.danger600
+                          : AppColors.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Opens another task over this one, and reloads this one on the way back.
+  Future<void> _openTask(String id) async {
+    await context.push('/tasks/$id');
+    if (mounted) await _fetchTask(quiet: true);
+  }
+
+  Future<void> _toggleSubtask(Task subtask) async {
+    setState(() => _isUpdating = true);
+    final response = await ref
+        .read(tasksProvider.notifier)
+        .toggleTaskStatus(subtask);
+    if (!mounted) return;
+    setState(() => _isUpdating = false);
+    if (response.success) {
+      await _fetchTask(quiet: true);
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(response.message ?? 'Failed to update task'),
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: AppColors.danger600,
+      ),
+    );
+  }
+
   Widget _buildRelatedCard(_RelatedRef r) {
     return _buildCard(
       title: 'Related To',
@@ -631,6 +808,39 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildPeopleCard(List<RelatedEntity> people) {
+    return _buildCard(
+      title: 'People',
+      icon: LucideIcons.contact,
+      child: Column(
+        children: [
+          for (final person in people)
+            InkWell(
+              onTap: () => context.push('${AppRoutes.contacts}/${person.id}'),
+              borderRadius: BorderRadius.circular(8),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Row(
+                  children: [
+                    UserAvatar(name: person.title, size: AvatarSize.sm),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(person.title, style: AppTypography.label),
+                    ),
+                    Icon(
+                      LucideIcons.chevronRight,
+                      size: 20,
+                      color: AppColors.textTertiary,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -741,6 +951,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
                 ),
               ),
               IconButton(
+                tooltip: 'Delete comment',
                 visualDensity: VisualDensity.compact,
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
@@ -858,6 +1069,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
               ),
             ),
             IconButton(
+              tooltip: 'Delete attachment',
               visualDensity: VisualDensity.compact,
               icon: Icon(
                 LucideIcons.trash2,
@@ -982,6 +1194,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
   Future<void> _toggleTaskStatus() async {
     if (_task == null || _isUpdating) return;
 
+    final wasCompleted = _task!.completed;
     setState(() => _isUpdating = true);
 
     final response = await ref
@@ -997,9 +1210,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(
-                _task!.completed
-                    ? 'Task marked as incomplete'
-                    : 'Task completed',
+                wasCompleted ? 'Task marked as incomplete' : 'Task completed',
               ),
               behavior: SnackBarBehavior.floating,
             ),
@@ -1070,7 +1281,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
               ),
               onTap: () {
                 Navigator.pop(context);
-                _confirmDelete();
+                _deleteTask();
               },
             ),
             const SizedBox(height: 16),
@@ -1080,37 +1291,21 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
     );
   }
 
-  void _confirmDelete() {
-    showDialog(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Delete Task?'),
-        content: const Text(
-          'This action cannot be undone. Are you sure you want to delete this task?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () async {
-              Navigator.pop(dialogContext);
-              await _deleteTask();
-            },
-            child: Text('Delete', style: TextStyle(color: AppColors.danger600)),
-          ),
-        ],
-      ),
-    );
-  }
-
   Future<void> _deleteTask() async {
+    final choice = await askDeleteTask(
+      context,
+      title: _task!.title,
+      subtasks: _detail?.subtasks.length ?? 0,
+    );
+    if (choice == null || !mounted) return;
     setState(() => _isUpdating = true);
 
     final response = await ref
         .read(tasksProvider.notifier)
-        .deleteTask(widget.taskId);
+        .deleteTask(
+          widget.taskId,
+          withSubtasks: choice == DeleteTaskChoice.withSubtasks,
+        );
 
     if (mounted) {
       setState(() => _isUpdating = false);

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import { untrack, tick } from 'svelte';
-  import { enhance } from '$app/forms';
+  import { enhance } from '#lib/enhance.js';
   import PageHeader from '#lib/v2/components/PageHeader.svelte';
   import NextAction from '#lib/v2/components/NextAction.svelte';
   import DealTypeWeights from '#lib/v2/components/DealTypeWeights.svelte';
@@ -254,10 +254,10 @@
         </div>
       </div>
 
-      <div style="display:flex;gap:8px;align-items:center;margin-top:22px">
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:22px">
         <button class="v2-btn v2-btn-primary" type="submit">Save goal</button>
         <a class="v2-btn" href={resolve('goals')}>Cancel</a>
-        <span class="v2-sub" style="margin-left:auto;font-size:12px">
+        <span class="v2-sub" style="margin-left:auto;font-size:var(--v2-text-sm)">
           <span class="v2-num">{REQUIRED.filter((f) => !errors[f]).length}</span>
           of <span class="v2-num">{REQUIRED.length}</span> required fields done
         </span>
@@ -275,22 +275,26 @@
           class="v2-btn"
           type="button"
           style="color:var(--v2-rust)"
-          onclick={() => (confirmingDelete = true)}>Delete this goal</button
+          onclick={() => (confirmingDelete = true)}
         >
-        <p class="v2-sub" style="font-size:12px;margin-top:8px">
+          Delete this goal
+        </button>
+        <p class="v2-sub" style="font-size:var(--v2-text-sm);margin-top:8px">
           A finished goal is usually better paused than deleted. Paused keeps its history. Delete
           only when it was created by mistake.
         </p>
       {:else}
         <form method="POST" action="?/delete" use:enhance>
           <div style="display:flex;gap:8px;align-items:center">
-            <span class="v2-sub" style="font-size:13px">Delete “{data.goal.name}” for good?</span>
-            <button class="v2-btn v2-btn-primary" type="submit" style="background:var(--v2-rust)"
-              >Yes, delete</button
-            >
-            <button class="v2-btn" type="button" onclick={() => (confirmingDelete = false)}
-              >Keep it</button
-            >
+            <span class="v2-sub" style="font-size:var(--v2-text-md)">
+              Delete “{data.goal.name}” for good?
+            </span>
+            <button class="v2-btn v2-btn-primary" type="submit" style="background:var(--v2-rust)">
+              Yes, delete
+            </button>
+            <button class="v2-btn" type="button" onclick={() => (confirmingDelete = false)}>
+              Keep it
+            </button>
           </div>
         </form>
       {/if}

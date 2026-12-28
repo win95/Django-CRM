@@ -1,7 +1,11 @@
 from django.db.models import Count, Q
+from django.utils import timezone
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
+from accounts.access import visible_accounts_qs
+from cases.access import visible_cases_qs
+from common import history
 from common.modules import (
     available_modules,
     model_module,
@@ -16,6 +20,8 @@ from common.serializer import (
     UserSerializer,
 )
 from contacts.serializer import ContactLinkSerializer
+from leads.access import visible_leads_qs
+from opportunity.access import visible_deals_qs
 from projects.access import visible_projects_qs
 from tasks.access import has_task_access, visible_tasks_qs
 from tasks.models import (
@@ -307,11 +313,28 @@ class _MinimalLeadField(_ModuleLinkField):
         return f"{first} {last}".strip() or (getattr(value, "email", "") or "")
 
 
+class MainTaskSerializer(serializers.ModelSerializer):
+    """The task a subtask belongs to. Its title shows to everyone on the
+    subtask, as a linked record's name does, whether or not they can open it."""
+
+    class Meta:
+        model = Task
+        fields = ("id", "title")
+
+
+class SubtaskProgressSerializer(serializers.Serializer):
+    done = serializers.IntegerField()
+    total = serializers.IntegerField()
+
+
 class TaskListSerializer(serializers.ModelSerializer):
     """Slim payload for /api/tasks/ list pages. Drops the comment/attachment
     bodies (sometimes hundreds of rows per task) and the contacts/teams M2Ms
-    that the list UI doesn't render. Use TaskSerializer for the detail view."""
+    that the list UI doesn't render. Use TaskSerializer for the detail view.
+    Querysets come through ``with_related``, or each row costs its own queries."""
 
+    parent = MainTaskSerializer(read_only=True, allow_null=True)
+    subtask_progress = serializers.SerializerMethodField()
     assigned_to = ProfileSerializer(read_only=True, many=True)
     tags = TagsSerializer(read_only=True, many=True)
     account = _MinimalAccountField(read_only=True)
@@ -336,11 +359,29 @@ class TaskListSerializer(serializers.ModelSerializer):
             "assigned_to",
             "tags",
             "created_at",
+            "parent",
+            "subtask_progress",
         )
+
+    @staticmethod
+    def with_related(tasks):
+        return tasks.select_related(
+            "account", "opportunity", "case", "lead", "project", "parent"
+        ).prefetch_related("assigned_to__user", "tags", "subtasks")
+
+    @extend_schema_field(SubtaskProgressSerializer(allow_null=True))
+    def get_subtask_progress(self, obj):
+        """How many of its subtasks are done; null when it has none."""
+        subtasks = obj.subtasks.all()
+        if not subtasks:
+            return None
+        done = sum(1 for task in subtasks if task.status == "Completed")
+        return {"done": done, "total": len(subtasks)}
 
 
 class TaskSerializer(serializers.ModelSerializer):
     created_by = UserSerializer(allow_null=True)
+    parent = MainTaskSerializer(read_only=True, allow_null=True)
     assigned_to = ProfileSerializer(read_only=True, many=True)
     # Name and email only; see `ContactLinkSerializer`.
     contacts = ContactLinkSerializer(read_only=True, many=True)
@@ -373,10 +414,18 @@ class TaskSerializer(serializers.ModelSerializer):
             "assigned_to",
             "tags",
             "custom_fields",
+            "parent",
         )
 
 
-PARENT_FIELDS = ("account", "opportunity", "case", "lead", "project")
+_VISIBLE_PARENTS = {
+    "account": visible_accounts_qs,
+    "opportunity": visible_deals_qs,
+    "case": visible_cases_qs,
+    "lead": visible_leads_qs,
+    "project": visible_projects_qs,
+}
+PARENT_FIELDS = tuple(_VISIBLE_PARENTS)
 
 
 class TaskCreateSerializer(serializers.ModelSerializer):
@@ -392,18 +441,58 @@ class TaskCreateSerializer(serializers.ModelSerializer):
         # one org was created with another org's account, and the list endpoint
         # then rendered that org's account *name* back to the requester. Org is
         # a server-derived fact; narrowing the queryset is what makes it one.
-        for name in PARENT_FIELDS:
-            self.fields[name].queryset = self.fields[name].queryset.filter(org=self.org)
-        self.profile = request_obj.profile
+        #
+        # Within the org, only a parent the caller may open: the task shows its
+        # name back, and shows up on it. The parent already on the task stays
+        # valid, so an assignee who cannot open it can still save the task.
+        for name, visible in _VISIBLE_PARENTS.items():
+            field = self.fields[name]
+            field.queryset = field.queryset.filter(
+                Q(pk__in=visible(request_obj.profile).values("pk"))
+                | Q(pk=getattr(self.instance, f"{name}_id", None)),
+                org=self.org,
+            )
+        self.fields["parent"].queryset = Task.objects.filter(
+            Q(pk__in=visible_tasks_qs(request_obj.profile).values("pk"))
+            | Q(pk=getattr(self.instance, "parent_id", None)),
+            org=self.org,
+        )
 
-    def validate_project(self, project):
-        """A project the caller may open; another reads as an unknown id. The
-        task's own project is kept whoever saves."""
-        if project is None or project.pk == getattr(self.instance, "project_id", None):
-            return project
-        if not visible_projects_qs(self.profile).filter(pk=project.pk).exists():
-            raise serializers.ValidationError("No such project.")
-        return project
+    def _validate_subtask(self, attrs):
+        """A subtask keeps the main task it was created under, and that task's
+        linked record."""
+        stored = self.instance
+        if stored is None:
+            main = attrs.get("parent")
+            if main is not None and main.parent_id:
+                raise serializers.ValidationError(
+                    {"parent": "A subtask cannot have subtasks of its own."}
+                )
+        else:
+            main = stored.parent
+            if "parent" in attrs and attrs["parent"] != main:
+                raise serializers.ValidationError(
+                    {"parent": "A task cannot be moved to another main task."}
+                )
+        if main is None:
+            return
+        for name in PARENT_FIELDS:
+            linked = getattr(main, f"{name}_id")
+            sent = getattr(attrs.get(name), "pk", None)
+            if sent != linked and (sent or (stored is not None and name in attrs)):
+                raise serializers.ValidationError(
+                    {name: "A subtask is linked to the same record as its main task."}
+                )
+            attrs[name] = getattr(main, name)
+
+    def update(self, instance, validated_data):
+        before = [getattr(instance, f"{name}_id") for name in PARENT_FIELDS]
+        task = super().update(instance, validated_data)
+        links = {f"{name}_id": getattr(task, f"{name}_id") for name in PARENT_FIELDS}
+        if list(links.values()) != before:
+            with history.tracking(task.subtasks.all()):
+                task.subtasks.update(**links, updated_at=timezone.now())
+        return task
 
     def validate(self, attrs):
         """A task links to at most one parent entity.
@@ -434,6 +523,7 @@ class TaskCreateSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError(
                     {name: module_off_message(self.org, key)}
                 )
+        self._validate_subtask(attrs)
         resolved = {}
         for name in PARENT_FIELDS:
             if name in attrs:
@@ -469,6 +559,7 @@ class TaskCreateSerializer(serializers.ModelSerializer):
             "case",
             "lead",
             "project",
+            "parent",
             "created_by",
             "created_at",
         )
@@ -507,6 +598,7 @@ class TaskCreateSwaggerSerializer(serializers.ModelSerializer):
             "case",
             "lead",
             "project",
+            "parent",
             "contacts",
             "teams",
             "assigned_to",

@@ -72,7 +72,7 @@ a new subscription.
   module, the catalogue leaves its events out, and an endpoint keeps the events it already
   subscribed to; subscribing to a new event of an off module is a `400` under `events`. Deliveries
   already queued are still sent. A task event still carries the bare ids of the task's deal,
-  ticket or lead.
+  ticket or lead, and `parent_id`, the main task of a [subtask](../api/tasks.md#subtasks).
 - `ping` is sent only by **Send test** and cannot be subscribed to.
 
 Events are collected per request and sent once the request has finished, so creating a record and
@@ -205,7 +205,12 @@ delivery again as a new row carrying the same event id. **Send test** queues a `
 
 Retries are driven by the Celery beat task `webhooks.tasks.dispatch_due_deliveries`, which runs
 every minute, so Celery beat must be running for retries (and for anything queued while the worker
-was down) to go out. See [Email and Celery](../self-hosting/email-and-celery.md).
+was down) to go out. See [Email and Celery](../self-hosting/email-and-celery.md). Without beat, run
+[`send_due_webhooks`](../reference/management-commands.md#send_due_webhooks) and
+[`prune_webhook_deliveries`](../reference/management-commands.md#prune_webhook_deliveries) from cron.
+
+A delivery still waiting a day after its retry was due is marked Failed and is not sent, because old
+data could replace newer data at the other end. **Redeliver** sends it if you still need it.
 
 ## URL rules
 

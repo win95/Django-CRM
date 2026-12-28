@@ -99,6 +99,8 @@ class SecurityAuditLog(BaseModel):
         ("WEBHOOK_REENABLED", "Webhook Re-enabled"),
         ("WEBHOOK_CHANGED", "Webhook Destination Changed"),
         ("RECORD_MERGED", "Record Merged"),
+        ("PERSON_EXPORTED", "Personal Data Exported"),
+        ("PERSON_ERASED", "Personal Data Erased"),
         ("CALENDAR_FEED_ENABLED", "Calendar Feed Enabled"),
         ("CALENDAR_FEED_REGENERATED", "Calendar Feed Regenerated"),
         ("CALENDAR_FEED_DISABLED", "Calendar Feed Disabled"),
@@ -109,6 +111,10 @@ class SecurityAuditLog(BaseModel):
         ("APP_INSTALLED", "App Installed"),
         ("APP_UPGRADED", "App Updated"),
         ("APP_REMOVED", "App Removed"),
+        ("ACCOUNT_DELETION_REQUESTED", "Account Deletion Requested"),
+        ("ACCOUNT_RESTORED", "Account Restored"),
+        ("ACCOUNT_DELETED", "Account Deleted"),
+        ("ORG_DELETED", "Organization Deleted"),
     )
 
     event_type = models.CharField(max_length=50, choices=EVENT_TYPES, db_index=True)
@@ -448,6 +454,29 @@ class AuditLogger:
             request=request,
         )
 
+    def person_exported(self, user, org, entity, record_id, request=None):
+        """Log an admin downloading all that is held about one person. By id
+        alone: this row outlives the record, so it must not keep the name."""
+        self._log(
+            "PERSON_EXPORTED",
+            user=user,
+            org=org,
+            description=f"Exported the personal data of one {entity}",
+            metadata={"entity": entity, "record_id": str(record_id)},
+            request=request,
+        )
+
+    def person_erased(self, user, org, entity, record_id, request=None):
+        """Log an admin erasing one person, by id alone."""
+        self._log(
+            "PERSON_ERASED",
+            user=user,
+            org=org,
+            description=f"Erased the personal data of one {entity}",
+            metadata={"entity": entity, "record_id": str(record_id)},
+            request=request,
+        )
+
     def feature_grant_changed(self, org, feature, expires_at, note=""):
         """Log an operator granting or revoking an org's access to a feature.
 
@@ -563,6 +592,23 @@ class AuditLogger:
                 "owner_name": owner.name or owner.email,
             },
             request=request,
+        )
+
+    def account_deletion(self, event_type, user, request=None):
+        """One of the ``ACCOUNT_*`` events of `common.account_deletion`."""
+        self._log(
+            event_type,
+            user=user,
+            description=dict(SecurityAuditLog.EVENT_TYPES)[event_type],
+            request=request,
+        )
+
+    def org_deleted(self, org_id):
+        """Log an organization deleted with its owner's account."""
+        self._log(
+            "ORG_DELETED",
+            description="Organization deleted",
+            metadata={"org_id": str(org_id)},
         )
 
     def suspicious_activity(self, user, org, activity_type, details, request=None):

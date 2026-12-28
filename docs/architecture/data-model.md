@@ -24,7 +24,8 @@ which is exactly why they're written down here with the file and line that makes
   `first_response_at`, `resolved_at`) directly on the model.
 - **Task** (`backend/tasks/models.py`). A to-do item, with its own configurable
   `TaskPipeline`/`TaskStage`, and a separate `Board`/`BoardColumn`/`BoardTask`/`BoardMember` family
-  for freeform Kanban boards distinct from the Task pipeline.
+  for freeform Kanban boards distinct from the Task pipeline. `Task.parent` makes a task a
+  [subtask](../api/tasks.md#subtasks), one level deep.
 - **Invoice** (`backend/invoices/models.py`): billing, alongside `Estimate`, `RecurringInvoice`,
   `Product`, `Payment`, and `InvoiceTemplate` in the same app. This app also owns the anonymous
   client-portal views (see [Multi-tenancy and RLS](multi-tenancy-and-rls.md#portal-tokens)).
@@ -36,6 +37,9 @@ which is exactly why they're written down here with the file and line that makes
   unlinks it. A merge moves it to the surviving record. The lead's `first_response_at`,
   `first_response_by` and `last_outbound_at` are derived from its outbound interactions, and
   `Org.lead_response_since` marks when the org started measuring responses.
+- **RecordChange** (`backend/common/models.py`): one entry of a record's
+  [change history](../api/change-history.md), written by `backend/common/history.py`. It names its
+  record by object key and id, not a foreign key, and is deleted with it.
 
 ## Relationships
 

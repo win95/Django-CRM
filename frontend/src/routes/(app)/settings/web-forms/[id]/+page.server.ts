@@ -34,7 +34,10 @@ export const load: PageServerLoad = async (event) => {
   }
 
   const [submissions, analytics, { sources }] = await Promise.all([
-    getSubmissions(event, id).catch(() => ({ submissions: [], count: 0 })),
+    // Admins only on the API too.
+    detail.canManage
+      ? getSubmissions(event, id).catch(() => ({ submissions: [], count: 0 }))
+      : { submissions: [], count: 0 },
     getAnalytics(event, id).catch(() => null),
     // Only a lead form records a source.
     detail.form?.target === 'ticket' ? { sources: [] } : getLeadSources(event)
@@ -115,7 +118,7 @@ function readValues(form: FormData) {
    * allows blank) or would clear a stored value the page never showed.
    * `ticket_type` is the exception that allows '', meaning "no type".
    */
-  for (const key of ['lead_source', 'ticket_priority', 'ticket_type']) {
+  for (const key of ['lead_source', 'consent_text', 'ticket_priority', 'ticket_type']) {
     const value = form.get(key);
     if (value !== null) values[key] = value.toString();
   }
@@ -133,6 +136,8 @@ function readValues(form: FormData) {
     values.assignment_mode = mode.toString();
     values.rotation_members = form.getAll('rotation_members').map(String).filter(Boolean);
     values.rotation_cap = form.get('rotation_cap')?.toString().trim() || null;
+    const passOn = form.get('rotation_pass_on');
+    if (passOn !== null) values.rotation_pass_on = passOn === 'true';
   }
 
   const secret = form.get('captcha_secret')?.toString().trim();

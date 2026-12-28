@@ -1,7 +1,13 @@
 from django.urls import path
 
 from opportunity.views.aging_views import StageAgingConfigView
+from opportunity.views.bulk_views import (
+    OpportunityBulkDeleteView,
+    OpportunityBulkMatchingIdsView,
+    OpportunityBulkUpdateView,
+)
 from opportunity.views.export_views import DealExportView
+from opportunity.views.forecast_views import DealForecastView
 from opportunity.views.goal_views import (
     SalesGoalDetailView,
     SalesGoalHistoryView,
@@ -36,7 +42,23 @@ app_name = "api_opportunities"
 
 urlpatterns = [
     path("", OpportunityListView.as_view()),
+    path(
+        "bulk/ids/",
+        OpportunityBulkMatchingIdsView.as_view(),
+        name="opportunities_bulk_ids",
+    ),
+    path(
+        "bulk/update/",
+        OpportunityBulkUpdateView.as_view(),
+        name="opportunities_bulk_update",
+    ),
+    path(
+        "bulk/delete/",
+        OpportunityBulkDeleteView.as_view(),
+        name="opportunities_bulk_delete",
+    ),
     path("export/", DealExportView.as_view(), name="opportunities_export"),
+    path("forecast/", DealForecastView.as_view()),
     path("kanban/", OpportunityKanbanView.as_view()),
     path("aging-config/", StageAgingConfigView.as_view()),
     path("pipelines/", DealPipelineListView.as_view()),

@@ -1,124 +1,123 @@
 <script lang="ts">
-  import { enhance } from '$app/forms';
-  import { CASE_STATUSES, CASE_PRIORITIES, CASE_TYPES } from '#lib/v2/enums.js';
+  import { applyAction, deserialize } from '$app/forms';
+  import { refreshAll } from '$app/navigation';
+  import { sendInBatches, type BulkAnswer } from '#lib/v2/bulk-batches.js';
+  import type { BulkAction } from '#lib/v2/bulk.js';
+  import type { BulkSelection } from '#lib/v2/bulk-selection.svelte.js';
+  import { count } from '#lib/v2/format.js';
 
-  let {
-    ids,
-    people,
-    tags,
-    onclear,
-    ondone
-  }: {
-    ids: string[];
-    people: { id: string; name: string }[];
-    tags: { id: string; name: string }[];
-    onclear: () => void;
-    ondone: () => void;
-  } = $props();
+  let { bulk, actions }: { bulk: BulkSelection; actions: BulkAction[] } = $props();
 
-  // Which action the agent picked in the menu. '' means the menu is showing.
-  let action = $state('');
-  // The status select's live value, so the Close date field can appear the
-  // moment "Closed" is picked, before Apply is pressed. Starts blank so
-  // Apply cannot fire on an unmade choice.
-  let statusValue = $state('');
-  // Delete is a two-click confirm, armed by the first click. Kept separate
-  // from `action` so leaving and re-entering the delete branch through Back
-  // does not skip the confirm on the next attempt.
+  let ids = $derived(bulk.ids);
+  // The size of the run under way and how far it has got, or null.
+  let run = $state<{ total: number; done: number } | null>(null);
+  let picking = $state(false);
+
+  // Which action was picked in the menu. '' means the menu is showing.
+  let picked = $state('');
+  let action = $derived(actions.find((a) => a.key === picked));
+  // The single picker's live value, so the date field can appear the moment a
+  // closing option is picked. Blank, so Apply cannot fire on an unmade choice.
+  let value = $state('');
+  // Delete is a two-click confirm. Kept apart from `picked` so leaving
+  // through Back does not skip the confirm on the next attempt.
   let armed = $state(false);
-  // Duplicate is reached only by merging; the bulk endpoint refuses it.
-  const SETTABLE_STATUSES = CASE_STATUSES.filter((v) => v !== 'Duplicate');
 
-  const ACTIONS = [
-    { key: 'assigned_to', label: 'Reassign' },
-    { key: 'priority', label: 'Set priority' },
-    { key: 'status', label: 'Set status' },
-    { key: 'case_type', label: 'Set type' },
-    { key: 'tags', label: 'Add tags' },
-    { key: 'delete', label: 'Delete' }
-  ];
-
-  function reset() {
-    action = '';
+  function back() {
+    picked = '';
+    value = '';
     armed = false;
-    ondone();
+  }
+
+  async function selectMatching() {
+    picking = true;
+    await bulk.pickMatching();
+    picking = false;
+  }
+
+  async function submit(event: SubmitEvent) {
+    event.preventDefault();
+    if (run) return;
+    const form = event.currentTarget as HTMLFormElement;
+    const fields = new FormData(form);
+    const url = form.getAttribute('action') ?? '';
+    const chosen = [...ids];
+
+    async function send(batch: string[]): Promise<BulkAnswer> {
+      const body = new FormData();
+      for (const [name, value] of fields) body.append(name, value);
+      for (const id of batch) body.append('ids', id);
+      const response = await fetch(url, { method: 'POST', body });
+      const result = deserialize<BulkAnswer, BulkAnswer>(await response.text());
+      if (result.type === 'success' || result.type === 'failure') return result.data ?? {};
+      // Signed out, most likely: let SvelteKit go where it was told to.
+      if (result.type === 'redirect') await applyAction(result);
+      return {};
+    }
+
+    run = { total: chosen.length, done: 0 };
+    const outcome = await sendInBatches(chosen, send, (done) => {
+      run = { total: chosen.length, done };
+    });
+    await refreshAll();
+    run = null;
+    back();
+    bulk.done(outcome);
   }
 </script>
 
-<div class="v2-bulkbar" role="region" aria-label="Bulk actions">
-  <span class="v2-num">{ids.length} selected</span>
-  <button type="button" class="v2-btn" onclick={onclear}>Clear</button>
+<!-- Batches not sent yet are lost with the page, so leaving it asks first. -->
+<svelte:window
+  onbeforeunload={(event) => {
+    if (run && run.total > run.done) event.preventDefault();
+  }}
+/>
 
-  {#if action === ''}
-    <select class="v2-input" bind:value={action} aria-label="Choose a bulk action">
-      <option value="">Actions</option>
-      {#each ACTIONS as a (a.key)}
-        <option value={a.key}>{a.label}</option>
-      {/each}
-    </select>
-  {:else if action === 'delete'}
-    <form
-      method="POST"
-      action="?/bulkDelete"
-      use:enhance={() =>
-        async ({ update }) => {
-          await update({ reset: false });
-          reset();
-        }}
-    >
-      {#each ids as id (id)}<input type="hidden" name="ids" value={id} />{/each}
+<div class="v2-bulkbar" role="region" aria-label="Bulk actions">
+  {#if run}
+    <span role="status">
+      {picked === 'delete' ? 'Deleting' : 'Updating'}:
+      <span class="v2-num">{count(run.done)} of {count(run.total)}</span> done. Keep this page open.
+    </span>
+  {:else}
+    <span class="v2-num">{count(ids.length)} selected</span>
+    {#if bulk.more}
+      <button type="button" class="v2-btn" disabled={picking} onclick={selectMatching}>
+        Select all {count(bulk.more)}
+      </button>
+    {/if}
+    <button type="button" class="v2-btn" onclick={bulk.clear}>Clear</button>
+  {/if}
+
+  {#if run}
+    <!-- Its progress line is all there is to show. -->
+  {:else if picked === 'delete'}
+    <form method="POST" action="?/bulkDelete" onsubmit={submit}>
       {#if !armed}
         <button type="button" class="v2-btn" onclick={() => (armed = true)}>
-          Delete {ids.length}
+          Delete {count(ids.length)}
         </button>
       {:else}
+        <span>Move {count(ids.length)} to the recycle bin?</span>
         <button type="submit" class="v2-btn v2-btn-primary">Confirm</button>
         <button type="button" class="v2-btn" onclick={() => (armed = false)}>Cancel</button>
       {/if}
-      <button type="button" class="v2-btn" onclick={() => ((action = ''), (armed = false))}>
-        Back
-      </button>
+      <button type="button" class="v2-btn" onclick={back}>Back</button>
     </form>
-  {:else}
-    <form
-      method="POST"
-      action="?/bulkUpdate"
-      use:enhance={() =>
-        async ({ update }) => {
-          await update({ reset: false });
-          reset();
-        }}
-    >
-      {#each ids as id (id)}<input type="hidden" name="ids" value={id} />{/each}
-      <input type="hidden" name="field" value={action} />
+  {:else if action}
+    <form method="POST" action="?/bulkUpdate" onsubmit={submit}>
+      <input type="hidden" name="field" value={action.key} />
 
-      {#if action === 'assigned_to'}
-        <select class="v2-input" name="value" required>
-          <option value="">Choose a person</option>
-          {#each people as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
+      {#if action.multiple}
+        <select class="v2-input" name="value" aria-label={action.prompt} multiple required>
+          {#each action.options as o (o.id)}<option value={o.id}>{o.name}</option>{/each}
         </select>
-      {:else if action === 'tags'}
-        <select class="v2-input" name="value" multiple required>
-          {#each tags as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
+      {:else}
+        <select class="v2-input" name="value" aria-label={action.prompt} bind:value required>
+          <option value="">{action.prompt}</option>
+          {#each action.options as o (o.id)}<option value={o.id}>{o.name}</option>{/each}
         </select>
-      {:else if action === 'priority'}
-        <select class="v2-input" name="value" required>
-          <option value="">Choose a priority</option>
-          {#each CASE_PRIORITIES as v (v)}<option value={v}>{v}</option>{/each}
-        </select>
-      {:else if action === 'case_type'}
-        <select class="v2-input" name="value" required>
-          <option value="">Choose a type</option>
-          {#each CASE_TYPES as v (v)}<option value={v}>{v}</option>{/each}
-        </select>
-      {:else if action === 'status'}
-        <select class="v2-input" name="value" bind:value={statusValue} required>
-          <option value="">Choose a status</option>
-          {#each SETTABLE_STATUSES as v (v)}<option value={v}>{v}</option>{/each}
-        </select>
-        {#if statusValue === 'Closed'}
-          <!-- Optional. Left empty, nothing is sent and the API dates each
-               close today in the org's timezone. -->
+        {#if action.dated?.ids.includes(value)}
           <input
             class="v2-input"
             type="date"
@@ -126,13 +125,19 @@
             aria-label="Closed on (optional)"
             aria-describedby="bulk-closed-hint"
           />
-          <span class="v2-hint" id="bulk-closed-hint">Empty: dated today in the org timezone.</span>
+          <span class="v2-hint" id="bulk-closed-hint">{action.dated.hint}</span>
         {/if}
       {/if}
 
       <button type="submit" class="v2-btn v2-btn-primary">Apply</button>
-      <button type="button" class="v2-btn" onclick={() => (action = '')}>Back</button>
+      <button type="button" class="v2-btn" onclick={back}>Back</button>
     </form>
+  {:else}
+    <select class="v2-input" bind:value={picked} aria-label="Choose a bulk action">
+      <option value="">Actions</option>
+      {#each actions as a (a.key)}<option value={a.key}>{a.label}</option>{/each}
+      <option value="delete">Delete</option>
+    </select>
   {/if}
 </div>
 
@@ -144,8 +149,19 @@
     flex-wrap: wrap;
     padding: 10px 12px;
     border: 1px solid var(--v2-line);
-    border-radius: 10px;
+    border-radius: var(--v2-radius);
     background: var(--v2-card);
+    margin: 8px var(--v2-pad) 0;
+  }
+  .v2-bulkbar form {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .v2-bulkbar .v2-input {
+    width: auto;
+    max-width: 100%;
   }
   /* Phone: dock above the tab bar, full width, comfortable tap targets. */
   @media (max-width: 768px) {
@@ -153,8 +169,9 @@
       position: fixed;
       left: 8px;
       right: 8px;
-      bottom: calc(var(--v2-tabbar-h, 56px) + 8px);
+      bottom: calc(58px + 8px);
       z-index: 40;
+      margin: 0;
       box-shadow: 0 2px 12px rgba(0, 0, 0, 0.12);
     }
     .v2-bulkbar :global(.v2-btn),

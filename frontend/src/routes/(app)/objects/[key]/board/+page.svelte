@@ -11,6 +11,7 @@
   import { Columns3, List, TriangleAlert } from '@lucide/svelte';
   import { flip } from 'svelte/animate';
   import { dndzone, type DndEvent } from 'svelte-dnd-action';
+  import { TOUCH_HOLD_MS } from '#lib/v2/board-drag.js';
   import { refreshAll } from '$app/navigation';
   import { deserialize } from '$app/forms';
   import { acceptsDrops, cardControls, moveFields, moveTargets } from '#lib/v2/object-board.js';
@@ -134,8 +135,10 @@
   {#snippet actions()}
     <a
       class="v2-btn v2-btn-quiet"
-      href="{resolve(asInternalPath(`/objects/${def.key}`))}{page.url.search}"><List />List</a
+      href="{resolve(asInternalPath(`/objects/${def.key}`))}{page.url.search}"
     >
+      <List />List
+    </a>
     <span class="v2-btn" aria-current="true"><Columns3 />Board</span>
   {/snippet}
 </PageHeader>
@@ -158,7 +161,7 @@
   </div>
 {/if}
 
-<p class="v2-sub v2-pad" style="font-size:11.5px;margin:10px 0 0;flex:none">
+<p class="v2-sub v2-pad" style="font-size:var(--v2-text-xs);margin:10px 0 0;flex:none">
   {#if writable}
     Drag a card, or use "Move to" on it, to change its {data.fieldLabel.toLowerCase()}.
   {:else}
@@ -174,12 +177,12 @@
         <span class="v2-num">{count(laneCount(lane))}</span>
       </div>
       {#if lane.truncated}
-        <p class="v2-sub" style="padding:0 2px 6px;font-size:11.5px">
+        <p class="v2-sub" style="padding:0 2px 6px;font-size:var(--v2-text-xs)">
           Showing the first <span class="v2-num">{lane.rows.length}</span>.
         </p>
       {/if}
       {#if lane.kind === 'other'}
-        <p class="v2-sub" style="padding:0 2px 6px;font-size:11.5px">
+        <p class="v2-sub" style="padding:0 2px 6px;font-size:var(--v2-text-xs)">
           Values that are no longer choices. Move a card out to fix it.
         </p>
       {/if}
@@ -188,6 +191,7 @@
         use:dndzone={{
           items: lane.rows,
           flipDurationMs: FLIP_MS,
+          delayTouchStart: TOUCH_HOLD_MS,
           dropFromOthersDisabled: !open,
           dragDisabled: busy
         }}
@@ -205,14 +209,15 @@
             <a
               href={resolve(asInternalPath(`/objects/${def.key}/${card.id}`))}
               style="font-weight:600;letter-spacing:-0.012em;line-height:1.3;color:inherit;text-decoration:none"
-              >{card.name}</a
             >
+              {card.name}
+            </a>
             {#each card.cells as cell, i (i)}
               <div class="v2-sub" style="margin-top:2px">{cell}</div>
             {/each}
             {#if card.assignees.length > 0}
               <div class="v2-deal-card-foot">
-                <Avatar name={card.assignees[0]} size={21} />
+                <Avatar name={card.assignees[0]} size={26} labelled />
                 {#if card.assignees.length > 1}
                   <span class="v2-sub">+{card.assignees.length - 1}</span>
                 {/if}
@@ -233,7 +238,7 @@
             {/if}
           </div>
         {:else}
-          <p class="v2-sub" style="padding:10px 2px;font-size:12px">Nothing here.</p>
+          <p class="v2-sub" style="padding:10px 2px;font-size:var(--v2-text-sm)">Nothing here.</p>
         {/each}
       </div>
     </section>
@@ -242,7 +247,7 @@
 
 <style>
   .ob-body {
-    min-height: 44px;
+    min-height: var(--v2-tap);
   }
   .ob-card {
     cursor: grab;
@@ -255,13 +260,13 @@
     margin-top: 10px;
     width: 100%;
     min-height: 36px;
-    font-size: 12.5px;
+    font-size: var(--v2-text-sm);
   }
   .ob-error {
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: 12px;
+    font-size: var(--v2-text-sm);
     color: var(--v2-rust);
     background: color-mix(in srgb, var(--v2-rust) 8%, transparent);
     border: 1px solid color-mix(in srgb, var(--v2-rust) 24%, transparent);

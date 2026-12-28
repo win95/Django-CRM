@@ -6,13 +6,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:table_calendar/table_calendar.dart';
+import '../../config/api_config.dart';
 import '../../core/theme/theme.dart';
 import '../../data/models/models.dart';
 import '../../providers/profile_provider.dart';
 import '../../providers/tasks_provider.dart';
 import '../../routes/app_router.dart';
 import '../../widgets/cards/task_row.dart';
+import '../../widgets/common/bulk_select.dart';
 import '../../widgets/common/common.dart';
+import '../../widgets/tasks/delete_task_dialog.dart';
 
 enum TaskViewMode { calendar, list }
 
@@ -30,7 +33,8 @@ class TasksListScreen extends ConsumerStatefulWidget {
   ConsumerState<TasksListScreen> createState() => _TasksListScreenState();
 }
 
-class _TasksListScreenState extends ConsumerState<TasksListScreen> {
+class _TasksListScreenState extends ConsumerState<TasksListScreen>
+    with BulkSelect<TasksListScreen> {
   TaskViewMode _viewMode = TaskViewMode.list;
   DateTime _focusedDay = DateTime.now();
   DateTime _selectedDay = DateTime.now();
@@ -39,6 +43,32 @@ class _TasksListScreenState extends ConsumerState<TasksListScreen> {
   final ScrollController _scrollController = ScrollController();
   final TextEditingController _searchController = TextEditingController();
   Timer? _searchDebounce;
+
+  @override
+  String get bulkEndpoint => ApiConfig.tasks;
+  @override
+  String get bulkNoun => 'task';
+  @override
+  Iterable<String> get bulkLoadedIds =>
+      (ref.read(tasksProvider).value?.tasks ?? const []).map((r) => r.id);
+  @override
+  BulkMove get bulkMove => (
+    field: 'status',
+    label: 'Set status',
+    choices: [
+      for (final status in TaskStatus.values)
+        (value: status.value, label: status.label, asksDate: false),
+    ],
+  );
+  @override
+  int get bulkTotal => ref.read(tasksProvider).value?.totalCount ?? 0;
+  @override
+  Map<String, Object> bulkQuery() =>
+      ref.read(tasksProvider.notifier).filterQuery;
+  @override
+  Object get bulkFilters => bulkQuery().toString();
+  @override
+  Future<void> bulkRefresh() => ref.read(tasksProvider.notifier).refresh();
   TaskFilters _filters = const TaskFilters();
   // The dashboard badge this list was opened from, while its filter is still
   // the one in force. Cleared the moment the user changes anything, because
@@ -188,28 +218,35 @@ class _TasksListScreenState extends ConsumerState<TasksListScreen> {
         backgroundColor: AppColors.surface,
         elevation: 0,
         scrolledUnderElevation: 1,
-        actions: [
-          IconButton(
-            icon: Icon(
-              _viewMode == TaskViewMode.calendar
-                  ? LucideIcons.list
-                  : LucideIcons.calendar,
-              size: 22,
-            ),
-            onPressed: _toggleViewMode,
-          ),
-          // The board is a different record type, not another view of these
-          // tasks, so it is a place to go rather than a mode to toggle.
-          IconButton(
-            tooltip: 'Boards',
-            icon: const Icon(LucideIcons.squareKanban, size: 22),
-            onPressed: () => context.push(AppRoutes.taskBoard),
-          ),
-          IconButton(
-            icon: const Icon(LucideIcons.plus, size: 22),
-            onPressed: () => _navigateToCreateTask(),
-          ),
-        ],
+        actions: bulkSelecting
+            ? [bulkCancelButton()]
+            : [
+                if (_viewMode == TaskViewMode.list) bulkSelectButton(),
+                IconButton(
+                  icon: Icon(
+                    _viewMode == TaskViewMode.calendar
+                        ? LucideIcons.list
+                        : LucideIcons.calendar,
+                    size: 22,
+                  ),
+                  tooltip: _viewMode == TaskViewMode.calendar
+                      ? 'List view'
+                      : 'Calendar view',
+                  onPressed: _toggleViewMode,
+                ),
+                // The board is a different record type, not another view of these
+                // tasks, so it is a place to go rather than a mode to toggle.
+                IconButton(
+                  tooltip: 'Boards',
+                  icon: const Icon(LucideIcons.squareKanban, size: 22),
+                  onPressed: () => context.push(AppRoutes.taskBoard),
+                ),
+                IconButton(
+                  icon: const Icon(LucideIcons.plus, size: 22),
+                  tooltip: 'New task',
+                  onPressed: () => _navigateToCreateTask(),
+                ),
+              ],
       ),
       body: Column(
         children: [
@@ -220,6 +257,7 @@ class _TasksListScreenState extends ConsumerState<TasksListScreen> {
           Expanded(child: _buildBody(allTasks, isLoading, error)),
         ],
       ),
+      bottomNavigationBar: bulkBar(),
     );
   }
 
@@ -297,6 +335,7 @@ class _TasksListScreenState extends ConsumerState<TasksListScreen> {
                     color: AppColors.textTertiary,
                     size: 16,
                   ),
+                  tooltip: 'Clear search',
                   onPressed: _clearSearch,
                 )
               : null,
@@ -653,6 +692,7 @@ class _TasksListScreenState extends ConsumerState<TasksListScreen> {
                 onTap: _showTaskDetail,
                 onDelete: _deleteTask,
                 onComplete: (t) => _toggleTask(t),
+                wrapRow: bulkRow,
               ),
 
             if (todayTasks.isNotEmpty)
@@ -664,6 +704,7 @@ class _TasksListScreenState extends ConsumerState<TasksListScreen> {
                 onTap: _showTaskDetail,
                 onDelete: _deleteTask,
                 onComplete: (t) => _toggleTask(t),
+                wrapRow: bulkRow,
               ),
 
             if (upcomingTasks.isNotEmpty)
@@ -675,6 +716,7 @@ class _TasksListScreenState extends ConsumerState<TasksListScreen> {
                 onTap: _showTaskDetail,
                 onDelete: _deleteTask,
                 onComplete: (t) => _toggleTask(t),
+                wrapRow: bulkRow,
               ),
 
             if (noDueDateTasks.isNotEmpty)
@@ -686,6 +728,7 @@ class _TasksListScreenState extends ConsumerState<TasksListScreen> {
                 onTap: _showTaskDetail,
                 onDelete: _deleteTask,
                 onComplete: (t) => _toggleTask(t),
+                wrapRow: bulkRow,
               ),
 
             if (completedTasks.isNotEmpty)
@@ -705,6 +748,7 @@ class _TasksListScreenState extends ConsumerState<TasksListScreen> {
                 onTap: _showTaskDetail,
                 onDelete: _deleteTask,
                 onComplete: (t) => _toggleTask(t),
+                wrapRow: bulkRow,
               ),
 
             if (hasMore && isLoading)
@@ -884,28 +928,19 @@ class _TasksListScreenState extends ConsumerState<TasksListScreen> {
   }
 
   Future<void> _deleteTask(Task task) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Delete Task?'),
-        content: Text('Are you sure you want to delete "${task.title}"?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text('Delete', style: TextStyle(color: AppColors.danger600)),
-          ),
-        ],
-      ),
+    final choice = await askDeleteTask(
+      context,
+      title: task.title,
+      subtasks: task.subtasksTotal,
     );
 
-    if (confirmed == true && mounted) {
+    if (choice != null && mounted) {
       final response = await ref
           .read(tasksProvider.notifier)
-          .deleteTask(task.id);
+          .deleteTask(
+            task.id,
+            withSubtasks: choice == DeleteTaskChoice.withSubtasks,
+          );
 
       if (mounted) {
         if (response.success) {
@@ -1141,6 +1176,7 @@ class _TaskFilterSheet extends StatelessWidget {
                   const Spacer(),
                   IconButton(
                     icon: const Icon(LucideIcons.x, size: 20),
+                    tooltip: 'Close',
                     onPressed: () => Navigator.pop(context),
                   ),
                 ],

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ConsentSelect from '#lib/v2/components/ConsentSelect.svelte';
   import { resolve } from '$app/paths';
   /**
    * Editing a lead.
@@ -49,7 +50,8 @@
    * enforcement. The serializer runs again on everything that arrives.
    */
   import { tick, untrack } from 'svelte';
-  import { enhance, type SubmitFunction } from '$app/forms';
+  import type { SubmitFunction } from '$app/forms';
+  import { enhance } from '#lib/enhance.js';
   import PageHeader from '#lib/v2/components/PageHeader.svelte';
   import Pill from '#lib/v2/components/Pill.svelte';
   import RecordFieldInputs from '#lib/v2/components/RecordFieldInputs.svelte';
@@ -165,9 +167,9 @@
     <a href={resolve(`leads/${lead.id}`)}>{displayName}</a>
   {/snippet}
   {#snippet sub()}
-    Currently <Pill tone={LEAD_STATUS_TONE[originalStatus]}
-      >{LEAD_STATUS_LABEL[originalStatus]}</Pill
-    >
+    Currently <Pill tone={LEAD_STATUS_TONE[originalStatus]}>
+      {LEAD_STATUS_LABEL[originalStatus]}
+    </Pill>
     · created {longDate(lead.created_at)}
   {/snippet}
 </PageHeader>
@@ -404,6 +406,8 @@
       </div>
     </div>
 
+    <ConsentSelect bind:value={form.marketing_consent} original={data.form.marketing_consent} />
+
     <!--
       The consequence of the status select, stated where the select is rather
       than in a dialog after the fact, and only where there is one.
@@ -427,7 +431,7 @@
         <p>
           An Account, a Contact and an Opportunity, with this lead's comments and attachments moved
           across. The lead stays as a converted record, and this is the last time you can change its
-          status. There is no endpoint that undoes any of it.
+          status. None of it can be undone.
         </p>
         <p style="margin-top:6px">
           Any other change on this form, aside from custom fields, is dropped when it saves
@@ -525,9 +529,7 @@
   .req,
   .locked {
     margin-left: 6px;
-    font-size: 10px;
-    letter-spacing: 0.09em;
-    text-transform: uppercase;
+    font-size: var(--v2-text-sm);
     color: var(--v2-clay);
   }
   .locked {
@@ -545,7 +547,7 @@
   }
   .consequence p {
     margin: 4px 0 0;
-    font-size: 13px;
+    font-size: var(--v2-text-md);
     color: var(--v2-slate);
     max-width: 62ch;
   }

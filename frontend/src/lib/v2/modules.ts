@@ -100,6 +100,7 @@ const ROUTES: Record<string, Requirement> = {
   '/leads': { all: ['leads'] },
   '/settings/lead-pipelines': { all: ['leads'] },
   '/settings/lead-capture': { all: ['leads'] },
+  '/settings/scoring-rules': { all: ['leads'] },
   '/pipeline': { all: ['deals'] },
   '/settings/deal-pipelines': { all: ['deals'] },
   '/goals': { all: ['goals'] },
@@ -118,6 +119,7 @@ const ROUTES: Record<string, Requirement> = {
   '/settings/help-center': { all: ['knowledge_base'] },
   '/timesheet': { all: ['timesheet'] },
   '/invoices': { all: ['invoices'] },
+  '/settings/estimate-approvals': { all: ['invoices'] },
   '/accounts/[id]/statement': { all: ['invoices'] },
   '/invoices/products': { anyOf: ['invoices', 'deals'] },
   '/documents': { all: ['documents'] }
@@ -175,9 +177,12 @@ export function todayClearText(modules: ModuleRow[] | null | undefined): string 
 
 /** The empty notifications line; ticket activity is named only while Tickets is on. */
 export function notificationsEmptyText(modules: ModuleRow[] | null | undefined): string {
-  return isOn(modules, 'tickets')
-    ? 'Notifications arrive for CRM ticket activity, automation rules, and updates from BottleCRM Support.'
-    : 'Notifications arrive for automation rules and updates from BottleCRM Support.';
+  const assigned = wordsOn(modules, [
+    ['leads', 'leads'],
+    ['tasks', 'tasks'],
+    ['tickets', 'tickets']
+  ]);
+  return `Notifications arrive for ${assigned ? `${assigned} assigned to you, ` : ''}automation rules, and updates from BottleCRM Support.`;
 }
 
 /**

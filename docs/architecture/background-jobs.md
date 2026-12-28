@@ -21,11 +21,12 @@ answer requests:
 
 - **`celery -A crm worker`** executes tasks queued by the API, welcome emails, magic-link
   delivery, assignment notifications, and more.
-- **`celery -A crm beat`** fires the schedule in `app.conf.beat_schedule` (fifteen entries:
+- **`celery -A crm beat`** fires the schedule in `app.conf.beat_schedule` (nineteen entries:
   recurring invoice generation, overdue-invoice checks, payment reminders, expired-estimate
-  checks, stale-opportunity and goal-milestone scans, case SLA-breach scanning every five minutes,
+  checks, stale-opportunity and goal-milestone scans, ticket deadline warnings and escalations every five minutes,
   stale-timer cleanup, webhook delivery retries, the waiting-lead reminder every minute
-  (`leads.tasks.remind_waiting_leads`), retainer invoices hourly
+  (`leads.tasks.remind_waiting_leads`), automation rules that waited
+  (`automation.tasks.run_waiting_rules`), retainer invoices hourly
   (`projects.tasks.draft_retainer_invoices`), and nightly cleanup of read notifications, expired
   refresh-token records, webhook delivery logs and automation runs). Nothing runs any of these
   unless `beat` is also running, and a running `beat` keeps the schedule it started with, so
@@ -84,10 +85,10 @@ org, inside the loop, immediately before that org's queries, for example
 `cases.tasks.scan_for_breached_cases`:
 
 ```python
-for org in Org.objects.filter(id__in=list(org_ids)):
+for org in Org.objects.filter(is_active=True, has_escalations=True).iterator():
     set_rls_context(org.id)
     try:
-        total += _scan_org(org)
+        total += sum(_scan_org(org, pushing))
     except Exception:
         logger.exception("Escalation scan failed for org=%s", org.id)
 ```

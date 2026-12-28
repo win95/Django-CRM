@@ -1,5 +1,3 @@
-from __future__ import absolute_import, unicode_literals
-
 import os
 
 from celery import Celery
@@ -7,8 +5,6 @@ from celery.schedules import crontab
 
 # set the default Django settings module for the 'celery' program.
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "crm.settings")
-# os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'crm.dev_settings')
-# os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'crm.server_settings')
 
 app = Celery("crm")
 
@@ -88,6 +84,26 @@ app.conf.beat_schedule = {
     "prune-webhook-deliveries": {
         "task": "webhooks.tasks.prune_webhook_deliveries",
         "schedule": crontab(hour=3, minute=45),
+    },
+    # Empty recycle bins of what has been in them 30 days, daily at 3:55 AM
+    "purge-recycle-bin": {
+        "task": "common.tasks.purge_recycle_bin",
+        "schedule": crontab(hour=3, minute=55),
+    },
+    # Delete accounts whose owners asked 30 days ago, daily at 4:10 AM
+    "purge-deleted-accounts": {
+        "task": "common.tasks.purge_deleted_accounts",
+        "schedule": crontab(hour=4, minute=10),
+    },
+    # The morning email, hourly so each org gets it in its own morning
+    "send-daily-emails": {
+        "task": "common.tasks.send_daily_emails",
+        "schedule": crontab(minute=5),
+    },
+    # Run the automation rules that waited their hours, every 10 minutes
+    "run-waiting-rules": {
+        "task": "automation.tasks.run_waiting_rules",
+        "schedule": crontab(minute="*/10"),
     },
     # Drop automation runs older than 30 days, daily at 3:50 AM
     "prune-automation-runs": {

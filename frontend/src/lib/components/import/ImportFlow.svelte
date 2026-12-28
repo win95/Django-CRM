@@ -360,9 +360,9 @@
             <tr>
               <td class="col-name">{name}</td>
               <td class="col-samples">
-                {#if c.samples.length}{c.samples.join(' · ')}{:else}<span class="v2-muted"
-                    >No values</span
-                  >{/if}
+                {#if c.samples.length}{c.samples.join(' · ')}{:else}<span class="v2-muted">
+                    No values
+                  </span>{/if}
               </td>
               <td class="col-pick">
                 <select
@@ -438,9 +438,9 @@
       <p class="v2-error" role="alert">
         <AlertCircle size={14} />{error}
         {#if stale && !loading}
-          <button type="button" class="link" onclick={() => runPreview(mappingPayload(columns))}
-            >Try again</button
-          >
+          <button type="button" class="link" onclick={() => runPreview(mappingPayload(columns))}>
+            Try again
+          </button>
         {/if}
       </p>
     {/if}
@@ -527,6 +527,7 @@
     color: var(--v2-slate);
   }
   .link {
+    min-height: 24px;
     border: 0;
     padding: 0;
     background: none;
@@ -555,7 +556,7 @@
   .note {
     padding: 10px 12px;
     border-radius: 9px;
-    background: var(--v2-ember-soft);
+    background: var(--v2-accent-soft);
     font-size: 13px;
     line-height: 1.45;
   }

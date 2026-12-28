@@ -10,7 +10,12 @@ from rest_framework import serializers
 from accounts.access import has_account_access
 from accounts.models import Account
 from common.models import Attachments, Comment, Profile
-from common.modules import module_is_available, module_off_message, org_of
+from common.modules import (
+    may_show_module,
+    module_is_available,
+    module_off_message,
+    org_of,
+)
 from common.money import org_currency
 from common.permissions import is_org_admin
 from common.serializer import (
@@ -194,7 +199,7 @@ class ProjectDetailSerializer(ProjectListSerializer):
             content_type=ContentType.objects.get_for_model(Project),
             object_id=obj.pk,
             org_id=obj.org_id,
-        ).order_by("-id")
+        ).order_by("-created_at", "-id")
 
     @extend_schema_field(ProjectRateRowSerializer(many=True))
     def get_rates(self, obj):
@@ -218,7 +223,7 @@ class ProjectDetailSerializer(ProjectListSerializer):
     @extend_schema_field(ProjectInvoiceRowSerializer(many=True))
     def get_invoices(self, obj):
         profile = self.context["profile"]
-        if not module_is_available(profile.org, "invoices"):
+        if not may_show_module(profile.org, "invoices"):
             return []
         rows = (
             visible_invoices_qs(profile)
@@ -242,7 +247,7 @@ class ProjectDetailSerializer(ProjectListSerializer):
         """The estimate whose acceptance started the project, if the caller
         may open it."""
         profile = self.context["profile"]
-        if not module_is_available(profile.org, "invoices"):
+        if not may_show_module(profile.org, "invoices"):
             return None
         estimate = (
             visible_estimates_qs(profile)

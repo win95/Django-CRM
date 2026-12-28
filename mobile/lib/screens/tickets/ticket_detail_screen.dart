@@ -24,6 +24,8 @@ import '../../config/api_config.dart';
 import '../../services/api_service.dart' show ApiResponse;
 import '../../services/attachment_upload.dart';
 import '../../data/models/lookup_models.dart';
+import '../../widgets/common/record_buttons.dart';
+import '../../widgets/common/record_history.dart';
 import '../../widgets/common/common.dart';
 import '../../widgets/common/mention_text.dart';
 import '../../widgets/forms/multi_select_sheet.dart';
@@ -145,6 +147,7 @@ class _TicketDetailScreenState extends ConsumerState<TicketDetailScreen>
         appBar: AppBar(
           leading: IconButton(
             icon: const Icon(LucideIcons.chevronLeft),
+            tooltip: 'Back',
             onPressed: () => context.pop(),
           ),
         ),
@@ -161,6 +164,7 @@ class _TicketDetailScreenState extends ConsumerState<TicketDetailScreen>
         appBar: AppBar(
           leading: IconButton(
             icon: const Icon(LucideIcons.chevronLeft),
+            tooltip: 'Back',
             onPressed: () => context.pop(),
           ),
         ),
@@ -217,6 +221,7 @@ class _TicketDetailScreenState extends ConsumerState<TicketDetailScreen>
         scrolledUnderElevation: 1,
         leading: IconButton(
           icon: const Icon(LucideIcons.chevronLeft),
+          tooltip: 'Back',
           onPressed: () => context.pop(),
         ),
         title: Text(
@@ -403,6 +408,12 @@ class _TicketDetailScreenState extends ConsumerState<TicketDetailScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          RecordButtons(
+            object: 'ticket',
+            recordId: c.id,
+            record: c,
+            onDone: _fetchDetail,
+          ),
           TicketPropertiesCard(
             ticket: c,
             watcherCount: _watchers?.count,
@@ -554,6 +565,8 @@ class _TicketDetailScreenState extends ConsumerState<TicketDetailScreen>
           ],
           const SizedBox(height: 16),
           RelatedObjectsSection(to: 'ticket', recordId: c.id),
+          const SizedBox(height: 16),
+          RecordHistory(object: 'ticket', recordId: c.id, record: c),
           const SizedBox(height: 84),
         ],
       ),
@@ -838,6 +851,7 @@ class _TicketDetailScreenState extends ConsumerState<TicketDetailScreen>
             shape: BoxShape.circle,
           ),
           child: IconButton(
+            tooltip: 'Send comment',
             icon: _isAddingComment
                 ? const SizedBox(
                     width: 20,
@@ -1625,7 +1639,7 @@ class _TicketDetailScreenState extends ConsumerState<TicketDetailScreen>
       builder: (ctx) => AlertDialog(
         title: const Text('Delete ticket?'),
         content: Text(
-          'This will soft-delete "${c.name}". You can restore it from the web admin.',
+          'You can restore "${c.name}" from the recycle bin within 30 days.',
         ),
         actions: [
           TextButton(

@@ -21,7 +21,7 @@
    * value, and `_validate_hex_color` in the serializer refuses anything else,
    * which is the check that counts.
    */
-  import { enhance } from '$app/forms';
+  import { enhance } from '#lib/enhance.js';
   import PageHeader from '#lib/v2/components/PageHeader.svelte';
   import { ChevronRight, Lock } from '@lucide/svelte';
   import type { PageProps } from './$types';
@@ -68,9 +68,9 @@
           </div>
         </div>
       </div>
-      <a class="v2-btn" href={resolve('invoices/templates')} style="margin-top:16px"
-        >Back to templates</a
-      >
+      <a class="v2-btn" href={resolve('invoices/templates')} style="margin-top:16px">
+        Back to templates
+      </a>
     </div>
   {:else}
     <form
@@ -89,7 +89,7 @@
       style="padding-top:18px;padding-bottom:36px;max-width:62ch;margin-left:auto;margin-right:auto"
     >
       {#if form?.error}
-        <p style="color:var(--v2-rust);font-size:12.5px;margin:0 0 14px" role="alert">
+        <p style="color:var(--v2-rust);font-size:var(--v2-text-sm);margin:0 0 14px" role="alert">
           {form.error}
         </p>
       {/if}
@@ -126,7 +126,7 @@
           />
         </label>
       </div>
-      <p class="v2-sub" style="font-size:11.5px;margin:-6px 0 16px">
+      <p class="v2-sub" style="font-size:var(--v2-text-xs);margin:-6px 0 16px">
         Picked, not typed, so the value sent is always a valid six digit hex.
       </p>
 
@@ -202,7 +202,7 @@
     height: 38px;
     padding: 3px;
     border: 1px solid var(--v2-line);
-    border-radius: 8px;
+    border-radius: 6px;
     background: var(--v2-card);
     cursor: pointer;
   }
@@ -210,7 +210,7 @@
     display: flex;
     gap: 9px;
     align-items: flex-start;
-    font-size: 13px;
+    font-size: var(--v2-text-md);
     margin: 4px 0 18px;
   }
   .flag span {
@@ -218,7 +218,7 @@
   }
   .flag .v2-sub {
     display: block;
-    font-size: 11.5px;
+    font-size: var(--v2-text-xs);
     margin-top: 2px;
   }
 </style>

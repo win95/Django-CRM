@@ -122,7 +122,7 @@
       </form>
 
       {#if data.filters.actor}
-        <p class="v2-sub" style="font-size:12.5px;margin:0 0 12px">
+        <p class="v2-sub" style="font-size:var(--v2-text-sm);margin:0 0 12px">
           Showing one person's entries.
           <a href={resolve(`settings/audit-log?${pageQuery({ actor: null })}`)}>Show everyone</a>
         </p>
@@ -179,8 +179,9 @@
                       <a
                         class="al-person"
                         href={resolve(`settings/audit-log?${pageQuery({ actor: e.actor.id })}`)}
-                        >{auditActor(e)}</a
                       >
+                        {auditActor(e)}
+                      </a>
                     {:else}
                       <span class="v2-muted">{auditActor(e)}</span>
                     {/if}
@@ -198,16 +199,20 @@
               class="v2-btn v2-btn-sm al-tap"
               href={resolve(
                 `settings/audit-log?${pageQuery({ offset: Math.max(0, data.offset - data.pageSize) })}`
-              )}>Newer</a
+              )}
             >
+              Newer
+            </a>
           {/if}
           {#if data.offset + data.pageSize < data.count}
             <a
               class="v2-btn v2-btn-sm al-tap"
               href={resolve(
                 `settings/audit-log?${pageQuery({ offset: data.offset + data.pageSize })}`
-              )}>Older</a
+              )}
             >
+              Older
+            </a>
           {/if}
         </div>
       {/if}
@@ -225,13 +230,20 @@
     margin-bottom: 16px;
   }
   .al-filters .v2-field {
-    flex: 1 1 150px;
+    margin: 0;
+    flex: 1 1 130px;
     min-width: 0;
   }
+  @media (max-width: 768px) {
+    /* The two dates pair up under it. */
+    .al-filters .v2-field:first-of-type {
+      flex-basis: 100%;
+    }
+  }
   .al-toggle {
-    flex: 1 1 100%;
+    flex: 1 1 auto;
     gap: 8px;
-    font-size: 13px;
+    font-size: var(--v2-text-md);
     cursor: pointer;
   }
   .al-buttons {
@@ -239,7 +251,7 @@
     gap: 8px;
   }
   .al-tap {
-    min-height: 44px;
+    min-height: var(--v2-tap);
     display: inline-flex;
     align-items: center;
   }

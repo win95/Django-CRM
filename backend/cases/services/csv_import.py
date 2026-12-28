@@ -29,10 +29,12 @@ from django.db.models.functions import Lower
 
 from accounts.access import visible_accounts_qs
 from automation.capture import suppress_rules
+from automation.save_rules import row_problem
 from cases.access import visible_cases_qs
 from cases.models import Case
 from cases.signals import route_after_relations
 from cases.workflow import DUPLICATE_BY_MERGE_ONLY
+from common.alerts import quiet
 from common.models import Profile, Tags, Teams
 from common.utils import CASE_TYPE, PRIORITY_CHOICE, STATUS_CHOICE
 from contacts.access import replace_visible_contacts, visible_contacts_qs
@@ -253,6 +255,10 @@ def parse_and_validate(file_bytes: bytes, org, profile) -> ImportResult:
         row_errors, validated = _validate_and_build(idx, record, ref_maps, seen_names)
         if row_errors:
             errors.extend(row_errors)
+            continue
+        refused = row_problem(Case, org, vars(validated))
+        if refused:
+            errors.append(RowError(idx, *refused))
             continue
         valid.append(validated)
         seen_names[validated.name.lower()] = idx
@@ -516,6 +522,7 @@ def _validate_and_build(
 
 
 @suppress_rules()
+@quiet()
 @transaction.atomic
 def commit_rows(file_bytes: bytes, org, profile) -> dict[str, Any]:
     """Re-parse the uploaded CSV and create cases in a single transaction.

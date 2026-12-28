@@ -65,9 +65,16 @@ Frontend at http://localhost:5181, API and Swagger UI at http://localhost:8000/s
 the [Docker quick start guide](docs/getting-started/docker-quick-start.md) for the default admin
 login, loading demo data, and what each service does.
 
+That is a development setup. To run BottleCRM on a server, with HTTPS and automatic certificates,
+follow [Production with Docker](docs/self-hosting/docker-production.md).
+
 ## One-click deploy
 
 [![Deploy on RepoCloud](https://d16t0pc4846x52.cloudfront.net/deploylobe.svg)](https://repocloud.io/details/BottleCRM/)
+
+**Self-hosting guides**
+
+[![Self-host on Simafri](https://www.simafri.com/assets/img/self-host-on-simafri.svg)](https://www.simafri.com/en/guides/self-host-bottlecrm/)
 
 ## Documentation
 
@@ -82,7 +89,13 @@ at <https://django-crm.readthedocs.io/en/latest/>. Four starting points:
 
 ## Contributing
 
-We welcome contributions! See [CONTRIBUTING.md](CONTRIBUTING.md) for setup instructions, development checks, and pull request guidance.
+We welcome contributions of every size, first ones included.
+
+1. Pick a [starter issue nobody has taken](https://github.com/django-crm/Django-CRM/issues?q=is%3Aopen+label%3A%22good+first+issue%22+no%3Aassignee).
+2. Comment `/assign` on it, and start once it is assigned to you, so two people never build the same thing.
+3. Open a pull request.
+
+[CONTRIBUTING.md](CONTRIBUTING.md) has the details, the setup instructions and the checks to run.
 
 ## Community
 

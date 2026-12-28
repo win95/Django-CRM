@@ -13,7 +13,9 @@ import json
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
+from django.utils import timezone
 
+from common import recycle_bin
 from common.custom_fields import validate_payload as validate_custom_fields_payload
 from common.models import Profile, Tags, Teams
 from common.validators import payload_id_list
@@ -109,6 +111,22 @@ def create_task(request, data):
     return task, None
 
 
+@transaction.atomic
+def delete_task(task, with_subtasks=False):
+    """Delete ``task``. Its subtasks go too, or stay as tasks of their own.
+
+    Whoever may delete a task may delete its subtasks
+    (`tasks.access.has_task_delete_access`), so the caller checks only the task.
+    """
+    subtasks = list(task.subtasks.all())
+    recycle_bin.delete(task, also=subtasks if with_subtasks else ())
+    if not with_subtasks:
+        # The delete unlinked them; a connected app polls by this date.
+        type(task).objects.filter(pk__in=[row.pk for row in subtasks]).update(
+            updated_at=timezone.now()
+        )
+
+
 def update_task(request, task, data):
     """Apply ``data`` to ``task`` as a partial update.
 
@@ -164,11 +182,10 @@ def update_task(request, task, data):
 
     if "assigned_to" in data:
         previous_assignee_ids = list(task.assigned_to.values_list("id", flat=True))
-        task.assigned_to.clear()
-        if assigned_ids:
-            task.assigned_to.add(
-                *Profile.objects.filter(id__in=assigned_ids, org=org, is_active=True)
-            )
+        # `set`, not clear and add: only who is new is told (`common.alerts`).
+        task.assigned_to.set(
+            Profile.objects.filter(id__in=assigned_ids, org=org, is_active=True)
+        )
         notify_newly_assigned(request, task, previous_assignee_ids)
 
     if "tags" in data:

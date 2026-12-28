@@ -6,6 +6,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.db.models import Q
+from django.db.models.functions import Lower
 from django.utils import timezone
 from drf_spectacular.utils import (
     PolymorphicProxySerializer,
@@ -47,6 +48,7 @@ from cases.signals import route_after_relations
 from cases.solution_serializers import SolutionSerializer
 from cases.tasks import send_email_to_assigned_user
 from cases.updates import notify_newly_assigned, update_case
+from common import recycle_bin
 from common.custom_fields import custom_field_filter
 from common.custom_fields import validate_payload as validate_custom_fields_payload
 from common.lookups import get_on_visible_record_or_404
@@ -62,13 +64,14 @@ from common.models import (
 from common.module_deletes import delete_refusal
 from common.modules import only_available
 from common.pagination import CappedLimitOffsetPagination
-from common.permissions import HasOrgContext, may_configure
+from common.permissions import HasOrgContext, may_configure, offered_people
 from common.serializer import (
     ActivitySerializer,
     AttachmentsSerializer,
     CommentSerializer,
     CustomFieldDefinitionSerializer,
 )
+from common.token_access import only_token_readable
 from common.utils import (
     CASE_TYPE,
     PRIORITY_CHOICE,
@@ -248,12 +251,15 @@ class CaseListView(APIView, CappedLimitOffsetPagination):
             .prefetch_related("assigned_to__user", "contacts", "teams", "tags")
         )
         # The account read rule itself, which is what the save path accepts.
-        accounts = visible_accounts_qs(self.request.profile).order_by("-id")
+        accounts = only_token_readable(
+            "accounts", visible_accounts_qs(self.request.profile)
+        ).order_by(Lower("name"), "id")
         # The contact read rule itself, which is what the save path accepts.
-        contacts = visible_contacts_qs(self.request.profile).order_by("-id")
+        contacts = only_token_readable(
+            "contacts", visible_contacts_qs(self.request.profile)
+        ).order_by(Lower("first_name"), Lower("last_name"), "id")
         profiles = Profile.objects.filter(is_active=True, org=self.request.profile.org)
-        if not is_org_admin(self.request.profile):
-            profiles = profiles.filter(role="ADMIN")
+        profiles = offered_people(self.request.profile, profiles)
 
         context = {}
 
@@ -280,12 +286,7 @@ class CaseListView(APIView, CappedLimitOffsetPagination):
             context=parent_access_context(self.request.profile, results_cases),
         ).data
 
-        if results_cases:
-            offset = queryset.filter(id__gte=results_cases[-1].id).count()
-            if offset == queryset.count():
-                offset = None
-        else:
-            offset = 0
+        offset = self.next_offset(results_cases)
         context.update(
             {
                 "cases_count": self.count,
@@ -532,13 +533,12 @@ class CaseDetailView(APIView):
                 if teams.exists():
                     cases_object.teams.add(*teams)
 
-            cases_object.assigned_to.clear()
-            if assigned_ids:
-                profiles = Profile.objects.filter(
+            # `set`, not clear and add: only who is new is told (`common.alerts`).
+            cases_object.assigned_to.set(
+                Profile.objects.filter(
                     id__in=assigned_ids, org=request.profile.org, is_active=True
                 )
-                if profiles:
-                    cases_object.assigned_to.add(*profiles)
+            )
 
             cases_object.tags.clear()
             if tag_ids:
@@ -584,7 +584,7 @@ class CaseDetailView(APIView):
         refusal = delete_refusal(self.object, "This ticket")
         if refusal:
             return Response(refusal, status=status.HTTP_409_CONFLICT)
-        self.object.delete()
+        recycle_bin.delete(self.object)
         return Response(
             {"error": False, "message": "Case Deleted Successfully."},
             status=status.HTTP_200_OK,
@@ -711,12 +711,12 @@ class CaseDetailView(APIView):
             content_type=case_content_type,
             object_id=self.cases.id,
             org=self.request.profile.org,
-        ).order_by("-id")
+        ).order_by("-created_at", "-id")
         comments_qs = Comment.objects.filter(
             content_type=case_content_type,
             object_id=self.cases.id,
             org=self.request.profile.org,
-        ).order_by("-id")
+        ).order_by("-created_at", "-id")
         public_comments = comments_qs.filter(is_internal=False)
         internal_notes = comments_qs.filter(is_internal=True)
 
@@ -877,12 +877,12 @@ class CaseDetailView(APIView):
             content_type=case_content_type,
             object_id=self.cases_obj.id,
             org=request.profile.org,
-        ).order_by("-id")
+        ).order_by("-created_at", "-id")
         comments_qs = Comment.objects.filter(
             content_type=case_content_type,
             object_id=self.cases_obj.id,
             org=request.profile.org,
-        ).order_by("-id")
+        ).order_by("-created_at", "-id")
 
         context.update(
             {
@@ -1246,12 +1246,7 @@ class CaseActivityListView(APIView, CappedLimitOffsetPagination):
 
         page = self.paginate_queryset(queryset, request, view=self)
         data = ActivitySerializer(page, many=True).data
-        if page:
-            offset = queryset.filter(id__gte=page[-1].id).count()
-            if offset == queryset.count():
-                offset = None
-        else:
-            offset = 0
+        offset = self.next_offset(page)
         return Response({"activities": data, "count": self.count, "offset": offset})
 
 

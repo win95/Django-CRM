@@ -53,6 +53,9 @@ class User(AbstractBaseUser, PermissionsMixin):
     key_expires = models.DateTimeField(null=True, blank=True)
     is_active = models.BooleanField(default=True)
     is_staff = models.BooleanField(_("staff status"), default=False)
+    # Set when the owner asked to delete the account (`common.account_deletion`).
+    # Inactive without it means somebody else disabled the account.
+    deletion_requested_at = models.DateTimeField(null=True, blank=True)
 
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS = []
@@ -112,6 +115,16 @@ class Org(BaseModel):
     name = models.CharField(max_length=100, blank=True, null=True)
     api_key = models.TextField(default=generate_unique_key, unique=True, editable=False)
     is_active = models.BooleanField(default=True)
+    # The org is deleted with this person's account (`common.account_deletion`).
+    deletion_requested_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    # Switched off by that request, so a restore switches it on again.
+    deletion_paused = models.BooleanField(default=False, db_default=False)
 
     # Company Profile (for invoices, documents, etc.)
     company_name = models.CharField(
@@ -210,10 +223,20 @@ class Org(BaseModel):
     lead_reminder_minutes = models.PositiveSmallIntegerField(
         null=True, blank=True, choices=LEAD_REMINDER_CHOICES
     )
+    # Count only the open hours of the org's business calendar, which belongs
+    # to Tickets: with that module off, or no calendar, the clock counts.
+    lead_reminder_business_hours = models.BooleanField(default=False)
     # A wait that began before the reminder was last switched on is never
     # reminded about, so switching it on with a backlog sends no burst. Set
     # by `OrgSettingsSerializer.update`; server-set only.
     lead_reminder_since = models.DateTimeField(default=timezone_now, db_default=Now())
+    # Whether `automation.tasks.run_waiting_rules` has to visit the org. True until
+    # a visit finds no rule that waits or runs at a time; saving one sets it again.
+    has_timed_rules = models.BooleanField(default=True, db_default=True)
+    # The same for `cases.tasks.scan_for_breached_cases` and escalation policies.
+    has_escalations = models.BooleanField(default=True, db_default=True)
+    # And for the two scheduled jobs in `webhooks.tasks` and webhook endpoints.
+    has_webhooks = models.BooleanField(default=True, db_default=True)
 
     # Public help center at `/help-center/<slug>` on the app frontend. Off by default:
     # it publishes the org's approved, published articles to anyone, search
@@ -451,8 +474,19 @@ class Profile(BaseModel):
     # notification is always written.
     lead_alerts_email = models.BooleanField(default=True, db_default=True)
     lead_alerts_push = models.BooleanField(default=True, db_default=True)
+    # Which other alerts (`common.alerts`) also reach the member's phone.
+    task_alerts_push = models.BooleanField(default=True, db_default=True)
+    ticket_alerts_push = models.BooleanField(default=True, db_default=True)
+    estimate_alerts_push = models.BooleanField(default=True, db_default=True)
+    # The morning email (`common.daily_email`). Members from before it existed
+    # were left off; everyone since starts with it on.
+    daily_email = models.BooleanField(default=True, db_default=True)
+    daily_email_sent_on = models.DateField(null=True, blank=True, editable=False)
     # A connected app's member rather than a person; see `common.app_members`.
     is_app = models.BooleanField(default=False, db_default=False)
+    # Inactive because this person is deleting their account, not because an
+    # admin decided so. An admin setting the status clears it.
+    deletion_paused = models.BooleanField(default=False, db_default=False)
 
     # `objects` comes first so it is the default manager, which reverse and
     # many-to-many managers copy. The base manager stays plain, so a foreign
@@ -937,6 +971,7 @@ class Activity(BaseModel):
         ("UNLINKED_PARENT", "Unlinked Parent"),
         ("PARENT_CLOSED_CASCADE", "Parent Closed Cascade"),
         ("TIME_LOGGED", "Time Logged"),
+        ("RESTORED", "Restored"),
     )
 
     ENTITY_TYPE_CHOICES = (
@@ -989,6 +1024,67 @@ class Activity(BaseModel):
     @property
     def created_on_arrow(self):
         return timesince(self.created_at) + " ago"
+
+
+class RecordChange(BaseOrgModel):
+    """What one request, rule or job changed on one record (`common.history`)."""
+
+    PERSON, AUTOMATION, IMPORT, BULK, API, SYSTEM = (
+        "person",
+        "automation",
+        "import",
+        "bulk",
+        "api",
+        "system",
+    )
+    SOURCES = (
+        (PERSON, "Person"),
+        (AUTOMATION, "Automation"),
+        (IMPORT, "Import"),
+        (BULK, "Bulk edit"),
+        (API, "API"),
+        (SYSTEM, "System"),
+    )
+
+    object_key = models.CharField(max_length=64)
+    record_id = models.UUIDField()
+    # For a rule, the member it ran as.
+    actor = models.ForeignKey(
+        Profile, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    source = models.CharField(max_length=12, choices=SOURCES)
+    # The rule's name.
+    source_name = models.CharField(max_length=120, blank=True, default="")
+    # {field: {"old", "new"}}, a custom field under "custom.<key>".
+    changes = models.JSONField()
+
+    class Meta:
+        db_table = "record_change"
+        ordering = ("-created_at",)
+        indexes = [
+            models.Index(fields=["org", "-created_at"]),
+            models.Index(fields=["org", "record_id", "-created_at"]),
+        ]
+
+
+class DeletedRecord(BaseOrgModel):
+    """A deleted record and all that went with it, until it is restored or its
+    time runs out (`common.recycle_bin`). `created_at` is when it was deleted."""
+
+    object_key = models.CharField(max_length=64)
+    record_id = models.UUIDField()
+    name = models.CharField(max_length=255, blank=True, default="")
+    deleted_by = models.ForeignKey(
+        Profile, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    # {object key: how many went with it}
+    counts = models.JSONField(default=dict)
+    data = models.JSONField()
+
+    class Meta:
+        db_table = "deleted_record"
+        ordering = ("-created_at",)
+        indexes = [models.Index(fields=["org", "-created_at"])]
 
 
 class Notification(BaseModel):
@@ -1175,6 +1271,11 @@ class CustomFieldDefinition(BaseModel):
         blank=True,
         null=True,
         help_text="List of {value, label} pairs for dropdown fields.",
+    )
+    formula = models.TextField(
+        blank=True,
+        default="",
+        help_text="Set on a calculated field, whose value the server works out.",
     )
     is_required = models.BooleanField(default=False)
     is_filterable = models.BooleanField(default=False)

@@ -7,6 +7,7 @@
  */
 import { isOrgAdmin } from '#lib/admin.js';
 import { hubValue, showAutomationSetting } from '#lib/v2/automation.js';
+import { validationHubValue } from '#lib/v2/validation-rules.js';
 import { BILLING_HREF } from '#lib/v2/billing.js';
 import { CONNECTED_APPS_HREF } from '#lib/v2/connected-apps.js';
 import { showObjectsSetting } from '#lib/v2/custom-objects.js';
@@ -107,7 +108,7 @@ export function hubGroups(data: HubData): {
           // totals (the endpoint 403s), so the row lists the destination with
           // no value rather than a misleading zero.
           value: data.peopleTotals
-            ? `${data.peopleTotals.count} people · ${data.peopleTotals.admins} admins`
+            ? `${data.peopleTotals.count} ${data.peopleTotals.count === 1 ? 'person' : 'people'} · ${data.peopleTotals.admins} ${data.peopleTotals.admins === 1 ? 'admin' : 'admins'}`
             : null,
           warn: data.peopleTotals ? data.peopleTotals.tokens_on_deactivated > 0 : false
         },
@@ -358,6 +359,16 @@ export function hubGroups(data: HubData): {
               }
             ]
           : []),
+        ...(isOn(data.modules, 'leads') && data.scoringRules !== false && isOrgAdmin(data)
+          ? [
+              {
+                href: '/settings/scoring-rules',
+                title: 'Lead scoring',
+                body: 'Points that put the best leads first',
+                ...validationHubValue(data.scoringRules ?? null)
+              }
+            ]
+          : []),
         ...(isOn(data.modules, 'deals')
           ? [
               {
@@ -397,8 +408,32 @@ export function hubGroups(data: HubData): {
               }
             ]
           : []),
+        {
+          href: '/settings/recycle-bin',
+          title: 'Recycle bin',
+          body: 'Restore what was deleted in the last 30 days.',
+          value: null,
+          warn: false
+        },
+        ...(data.validationRules !== false && isOrgAdmin(data)
+          ? [
+              {
+                href: '/settings/validation-rules',
+                title: 'Validation rules',
+                body: 'Stop a save until the record is right',
+                ...validationHubValue(data.validationRules ?? null)
+              }
+            ]
+          : []),
         ...(isOn(data.modules, 'invoices')
           ? [
+              {
+                href: '/settings/estimate-approvals',
+                title: 'Estimate approvals',
+                body: 'Which estimates someone else checks before they are sent.',
+                value: null,
+                warn: false
+              },
               {
                 href: '/invoices/templates',
                 title: 'Invoice templates',

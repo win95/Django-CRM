@@ -2,7 +2,7 @@
 
 New in django-crm 1.39.0. A member learns at once when a lead needs them: in the app's
 notifications, by email as before, and on an Android phone. Everything here is in
-`backend/leads/alerts.py`, `backend/common/push.py` and `backend/leads/tasks.py`; the API is in
+`backend/leads/alerts.py`, `backend/common/alerts.py`, `backend/common/push.py` and `backend/leads/tasks.py`; the API is in
 [Leads](../api/leads.md#lead-alerts).
 
 ## What is sent, and to whom
@@ -32,7 +32,7 @@ notifications, by email as before, and on an Android phone. Everything here is i
   and it opens the contact.
 - From 1.42.0, the enquired-again email and a web form's submission email also skip an owner whose
   user account is deactivated, as the alerts always have.
-- Nothing is sent for a spreadsheet import, an industry app's sample data, `seed_data`, a merge of
+- Nothing is sent for a bulk change made from the leads list, a spreadsheet import, an industry app's sample data, `seed_data`, a merge of
   two leads, a team's members joining the leads the team is on, or an enquiry dated more than 24
   hours back. The assignment and enquired-again emails behave as they did before this release.
 
@@ -58,7 +58,8 @@ belong to:
   submission email when it comes to you because you are on the lead (or on the contact a converted
   lead became). A member the form itself names to be told of every submission still gets that
   email.
-- **Lead alerts on the phone**: pushes.
+- **On your phone, Leads**: pushes. Tasks, tickets and estimates have their own switches; see
+  [Notifications](notifications.md).
 
 The in-app notification is always written. Only the member can change their switches; nobody else
 can, an admin included.
@@ -79,11 +80,21 @@ has none) is that old, and tells its assignees, or the admins when nobody active
 - A lead whose latest enquiry is more than 24 hours old is left alone, so a scheduler that starts
   late, or after an outage, does not send a burst about old leads.
 - A late or doubled run reminds nobody twice: each reminder claims the lead first.
+- **Business hours.** From 1.57.0, **Count the wait** can be set to **During business hours only**. The
+  minutes then run only while the org is open, on the same calendar tickets use, so a lead that
+  arrives on Friday evening is reminded about on Monday morning. It needs the Tickets module and a
+  calendar with open hours; without them the clock counts.
+- **Per source.** From 1.57.0, an admin can give a lead source its own 5, 15, 30 or 60 minutes under
+  **Settings > Lead sources**, for example 5 for paid ads. It is used while the org's reminder is on.
+- **Passing a lead on.** From 1.57.0, a web form that shares leads in turn can give an unanswered lead
+  to the next member instead of reminding the one who has it. See
+  [Assigning new leads](../integrations/web-forms.md#assigning-new-leads).
 - Nothing is sent while the Leads module is off.
 
 The job needs Celery beat running (`celery -A crm beat`); see
 [Email and Celery](../self-hosting/email-and-celery.md#running-a-worker). Restart beat after the
-upgrade so it picks the new entry up.
+upgrade so it picks the new entry up. A server without beat can run
+`python manage.py remind_waiting_leads` from cron instead, for example every 5 minutes.
 
 ## Push to phones
 

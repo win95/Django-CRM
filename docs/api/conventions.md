@@ -117,6 +117,12 @@ field names, and whether the standard DRF envelope or a hand-rolled one is used,
 `limit`/`offset` as query parameters are consistent, but where the resulting count, next-offset and
 results end up in the response body is not; check the endpoint you're calling.
 
+Leads, deals, accounts, contacts, tickets and documents come newest first (`-created_at`, then
+`-id`) unless the endpoint takes an order of its own. From 1.52.1 the `offset` in these replies is
+always where the next page starts (`CappedLimitOffsetPagination.next_offset`); before, it was worked
+out from random ids and could skip or repeat records. From 1.54.1 the same holds for teams, and for
+people, who come by email. A record's `comments` and `attachments` come newest first too.
+
 ## Filtering and search
 
 There is no shared filter backend; `DEFAULT_FILTER_BACKENDS` is not set in `REST_FRAMEWORK`, and
@@ -233,6 +239,65 @@ answers no results, and each type gives at most six matches:
 - `POST /api/tags/{id}/merge/` with `{"into": "<tag id>"}` (admins only) moves every holder's
   records, off modules included, onto `into`, walking each model once, and then archives the
   source tag.
+
+## Bulk edit and delete
+
+New in django-crm 1.47.0, for leads, contacts, accounts, opportunities and tasks. For leads:
+
+- `POST /api/leads/bulk/update/` with `{"ids": [...], "fields": {...}}`
+- `POST /api/leads/bulk/delete/` with `{"ids": [...]}`
+
+The other four have the same pair under their own path. At most 200 ids go in one call. `fields` takes at least one of:
+
+| Field | On | What it does |
+|---|---|---|
+| `assigned_to` | all five | Replaces the assignees |
+| `add_tags`, `remove_tags` | all five | Adds or removes these tags and leaves the others |
+| `add_teams` | all five | Adds these teams and leaves the others |
+| `status` | leads, tasks | Any status, except `converted` on a lead |
+| `stage` | opportunities | A stage code, looked up in each deal's own pipeline |
+| `closed_on` | opportunities | Only with `stage`. Without it, a deal moved to a closing stage keeps its own closing date, or takes today's |
+
+A field the endpoint does not know, or a person, tag or team that is not an active one of your
+organization, refuses the whole call with `400` and changes nothing. Otherwise each record is saved on
+its own, under the same rules as a single edit or delete, and the answer says what became of it:
+
+```json
+{
+  "error": false,
+  "updated": 1,
+  "results": [
+    {"id": "…", "status": "updated"},
+    {"id": "…", "status": "invalid", "detail": {"amount": ["…"]}}
+  ]
+}
+```
+
+`status` is `updated` or `deleted`, `no_access` (you can see it but may not change or delete it),
+`invalid` (`detail` has the reason) or `blocked` (a delete refused because other records depend on
+it). An id that does not exist, or that you cannot see, is left out of `results`.
+
+What a bulk delete removes goes to the [recycle bin](../features/recycle-bin.md). Automation rules and webhooks run for each record, and a new assignee is
+emailed about each one. A bulk change to leads creates no in-app or push alerts. Tickets have
+their own bulk endpoints with different rules: see [Tickets](../features/tickets.md).
+
+### Selecting everything a filter matches
+
+New in django-crm 1.49.0, on the same five. `GET /api/leads/bulk/ids/` takes the filters of
+`GET /api/leads/` and answers with the ids of every lead they match, not one page of them:
+
+```json
+{"count": 640, "ids": ["…", "…"]}
+```
+
+`ids` holds the newest 2,000 at most, and `count` is always the whole number. Send the ids back in
+calls of up to 200. As with the CSV export, `open=true` on leads leaves out the closed ones, and
+`is_active=true` or `false` on accounts picks one half of that list; without them both come back.
+
+The web and phone lists do this for you: select a row or a page, choose **Select all**, then an
+action. They send 200 at a time and show how far they have got, so keep the page or the app open
+until it finishes. If a call fails, the run stops there. What was done stays done, and the rest
+stays selected.
 
 ## Response shape
 

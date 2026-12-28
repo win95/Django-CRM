@@ -2,8 +2,8 @@ import { describe, it, expect } from 'vitest';
 import {
   sidebarGroups,
   tabBar,
-  fabAction,
   paletteActions,
+  quickAdds,
   searchPlaceholder,
   noHitsText
 } from '#lib/v2/nav.js';
@@ -37,7 +37,8 @@ describe('sidebarGroups', () => {
   it('drops the items of off modules and keeps core ones', () => {
     const g = sidebarGroups(rows(ALL, ['tickets']), { isAdmin: false });
     expect(hrefs(g, 'Serve')).not.toContain('/tickets');
-    expect(hrefs(g, 'Sell')).toEqual(expect.arrayContaining(['/', '/accounts', '/contacts']));
+    expect(hrefs(g, 'Home')).toEqual(['/']);
+    expect(hrefs(g, 'Sell')).toEqual(expect.arrayContaining(['/accounts', '/contacts']));
   });
 
   it('shows Projects only where the API lists it and it is on', () => {
@@ -50,32 +51,18 @@ describe('sidebarGroups', () => {
 
   it('drops a group left empty', () => {
     const g = sidebarGroups(rows(ALL, ['invoices', 'timesheet']), {});
-    expect(g.map((x) => x.label)).toEqual(['Sell', 'Serve', 'Run']);
+    expect(g.map((x) => x.label)).toEqual(['Home', 'Sell', 'Serve', 'Run']);
   });
 
-  it('orders each group by the served order, core items at the edges of Sell', () => {
+  it('orders each group by the served order, core items at the end of Sell', () => {
     const g = sidebarGroups(rows(['goals', 'leads', 'deals', 'tickets', 'tasks']), {});
-    expect(hrefs(g, 'Sell')).toEqual([
-      '/',
-      '/goals',
-      '/leads',
-      '/pipeline',
-      '/accounts',
-      '/contacts'
-    ]);
+    expect(hrefs(g, 'Sell')).toEqual(['/goals', '/leads', '/pipeline', '/accounts', '/contacts']);
     expect(hrefs(g, 'Serve').slice(0, 2)).toEqual(['/tickets', '/tasks']);
   });
 
   it('uses the default order for a null list', () => {
     const g = sidebarGroups(null, {});
-    expect(hrefs(g, 'Sell')).toEqual([
-      '/',
-      '/pipeline',
-      '/leads',
-      '/goals',
-      '/accounts',
-      '/contacts'
-    ]);
+    expect(hrefs(g, 'Sell')).toEqual(['/pipeline', '/leads', '/goals', '/accounts', '/contacts']);
     expect(hrefs(g, 'Bill')).toEqual(['/invoices', '/timesheet']);
   });
 
@@ -90,7 +77,23 @@ describe('sidebarGroups', () => {
   });
 });
 
-describe('tabBar and fabAction', () => {
+describe('quickAdds', () => {
+  it('offers one per module that is on, and none when all are off', () => {
+    expect(quickAdds(null).map((a) => a.label)).toEqual([
+      'New deal',
+      'New ticket',
+      'New lead',
+      'New task'
+    ]);
+    expect(quickAdds(rows(ALL, ['deals', 'leads'])).map((a) => a.href)).toEqual([
+      '/tickets/new',
+      '/tasks/new'
+    ]);
+    expect(quickAdds(rows(ALL, ['deals', 'tickets', 'leads', 'tasks']))).toEqual([]);
+  });
+});
+
+describe('tabBar', () => {
   it('fills the tab bar from the candidates in order', () => {
     expect(tabBar(null).map((i) => i.label)).toEqual(['Today', 'Pipeline', 'Tickets', 'Invoices']);
     expect(tabBar(rows(ALL, ['deals'])).map((i) => i.label)).toEqual([
@@ -99,17 +102,6 @@ describe('tabBar and fabAction', () => {
       'Invoices',
       'Leads'
     ]);
-  });
-
-  it('picks the first button whose module is on, or none', () => {
-    expect(fabAction(null)?.label).toBe('New deal');
-    expect(fabAction(rows(ALL, ['deals']))).toEqual({
-      href: '/tickets/new',
-      label: 'New ticket',
-      icon: 'Plus'
-    });
-    expect(fabAction(rows(ALL, ['deals', 'tickets', 'leads']))?.href).toBe('/tasks/new');
-    expect(fabAction(rows(ALL, ['deals', 'tickets', 'leads', 'tasks']))).toBeNull();
   });
 });
 

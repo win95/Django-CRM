@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ConsentSelect from '#lib/v2/components/ConsentSelect.svelte';
   import { resolve } from '$app/paths';
   /**
    * Editing a contact.
@@ -20,7 +21,7 @@
    * match. Removing somebody from an account is done from the account.
    */
   import { tick, untrack } from 'svelte';
-  import { enhance } from '$app/forms';
+  import { enhance } from '#lib/enhance.js';
   import RecordFieldInputs from '#lib/v2/components/RecordFieldInputs.svelte';
   import PageHeader from '#lib/v2/components/PageHeader.svelte';
   import { ChevronRight, TriangleAlert } from '@lucide/svelte';
@@ -329,6 +330,8 @@
         bind:value={form.description}></textarea>
     </div>
 
+    <ConsentSelect bind:value={form.marketing_consent} original={data.form.marketing_consent} />
+
     <!--
       A cleared checkbox submits nothing, which is indistinguishable from a
       field this form does not own, and "absent means leave alone" is what
@@ -399,14 +402,14 @@
     display: flex;
     gap: 9px;
     align-items: flex-start;
-    font-size: 13px;
+    font-size: var(--v2-text-md);
   }
   .flag span {
     display: block;
   }
   .flag .v2-sub {
     display: block;
-    font-size: 11.5px;
+    font-size: var(--v2-text-xs);
     margin-top: 2px;
   }
   .actions {
@@ -414,7 +417,6 @@
     align-items: center;
     gap: 9px;
     margin-top: 22px;
-    padding-bottom: 40px;
   }
   @media (max-width: 720px) {
     .pair,

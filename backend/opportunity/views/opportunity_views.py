@@ -2,7 +2,7 @@ import json
 from decimal import Decimal
 
 from django.contrib.contenttypes.models import ContentType
-from django.db.models import F, Q, Sum
+from django.db.models import F, Sum
 from django.db.models.functions import Round
 from drf_spectacular.utils import extend_schema, inline_serializer
 from rest_framework import serializers, status
@@ -10,8 +10,9 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from accounts.models import Account
+from accounts.access import visible_accounts_qs
 from accounts.serializer import AccountPickerSerializer, TagsSerializer
+from common import recycle_bin
 from common.custom_fields import custom_field_filter
 from common.custom_fields import validate_payload as validate_custom_fields_payload
 from common.models import (
@@ -31,6 +32,7 @@ from common.serializer import (
     CustomFieldDefinitionSerializer,
     ProfileSerializer,
 )
+from common.token_access import only_token_readable
 from common.utils import (
     CURRENCY_CODES,
     SOURCES,
@@ -82,7 +84,7 @@ def deal_list_queryset(profile, params):
     it that way. The list, its totals and the CSV export all start here, so a
     downloaded file holds exactly the deals the page would show.
     """
-    queryset = access.visible_deals_qs(profile).order_by("-id")
+    queryset = access.visible_deals_qs(profile).order_by("-created_at", "-id")
     if params.get("name"):
         queryset = queryset.filter(name__icontains=params.get("name"))
     account = uuid_param(params, "account")
@@ -195,14 +197,13 @@ class OpportunityListView(APIView, CappedLimitOffsetPagination):
 
     def get_context_data(self, **kwargs):
         queryset = deal_list_queryset(self.request.profile, self.request.query_params)
-        accounts = Account.objects.filter(org=self.request.profile.org)
+        accounts = only_token_readable(
+            "accounts", visible_accounts_qs(self.request.profile)
+        )
         # The contact read rule itself, which is what the save path accepts.
-        contacts = visible_contacts_qs(self.request.profile)
-        if not is_org_admin(self.request.profile):
-            accounts = accounts.filter(
-                Q(created_by=self.request.profile.user)
-                | Q(assigned_to=self.request.profile)
-            ).distinct()
+        contacts = only_token_readable(
+            "contacts", visible_contacts_qs(self.request.profile)
+        )
 
         context = {}
         context["totals"] = self.get_totals(queryset)
@@ -217,12 +218,7 @@ class OpportunityListView(APIView, CappedLimitOffsetPagination):
         opportunities = OpportunityListSerializer(
             results_opportunities, many=True, context={"stages": stage_index(org.id)}
         ).data
-        if results_opportunities:
-            offset = queryset.filter(id__gte=results_opportunities[-1].id).count()
-            if offset == queryset.count():
-                offset = None
-        else:
-            offset = 0
+        offset = self.next_offset(results_opportunities)
         context["per_page"] = 10
         page_number = int(self.offset / 10) + 1
         context["page_number"] = page_number
@@ -561,7 +557,7 @@ class OpportunityDetailView(APIView):
                 },
                 status=status.HTTP_403_FORBIDDEN,
             )
-        self.object.delete()
+        recycle_bin.delete(self.object)
         return Response(
             {"error": False, "message": "Opportunity Deleted Successfully."},
             status=status.HTTP_200_OK,
@@ -635,12 +631,12 @@ class OpportunityDetailView(APIView):
             content_type=opportunity_content_type,
             object_id=self.opportunity.id,
             org=self.request.profile.org,
-        ).order_by("-id")
+        ).order_by("-created_at", "-id")
         attachments = Attachments.objects.filter(
             content_type=opportunity_content_type,
             object_id=self.opportunity.id,
             org=self.request.profile.org,
-        ).order_by("-id")
+        ).order_by("-created_at", "-id")
         context.update(
             {
                 "comments": CommentSerializer(comments, many=True).data,
@@ -650,8 +646,13 @@ class OpportunityDetailView(APIView):
                 # everyone on it. The nested `opportunity_obj.contacts` still
                 # names them all, as `ContactLinkSerializer` does everywhere.
                 "contacts": DealContactSerializer(
-                    self.opportunity.contacts.filter(
-                        id__in=visible_contacts_qs(self.request.profile).values("id")
+                    only_token_readable(
+                        "contacts",
+                        self.opportunity.contacts.filter(
+                            id__in=visible_contacts_qs(self.request.profile).values(
+                                "id"
+                            )
+                        ),
                     ),
                     many=True,
                 ).data,
@@ -745,12 +746,12 @@ class OpportunityDetailView(APIView):
             content_type=opportunity_content_type,
             object_id=self.opportunity_obj.id,
             org=request.profile.org,
-        ).order_by("-id")
+        ).order_by("-created_at", "-id")
         attachments = Attachments.objects.filter(
             content_type=opportunity_content_type,
             object_id=self.opportunity_obj.id,
             org=request.profile.org,
-        ).order_by("-id")
+        ).order_by("-created_at", "-id")
         context.update(
             {
                 "opportunity_obj": OpportunitySerializer(self.opportunity_obj).data,

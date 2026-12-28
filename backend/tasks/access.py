@@ -1,7 +1,11 @@
 """Who may do what to a task, two rules, beside the three in `cases.access`.
 
-    access    admin · creator · assignee     read it, edit it, comment on it
-    delete    admin · creator                destroy it
+    access    admin · creator · assignee · their manager     read, edit, comment
+    delete    admin · creator                                destroy it
+
+A subtask adds the people of its main task: whoever has `access` to the main
+task has it to every subtask, and the main task's creator may delete them.
+It does not work upwards: an assignee of one subtask opens that one alone.
 
 Two, not three, and that is the point of writing them down. A case splits
 reading from writing because a *watcher* can follow a ticket without being
@@ -34,7 +38,7 @@ from rest_framework.exceptions import PermissionDenied
 # was an eleventh copy of the admin rule and the only one that had taken the
 # canonical name, so the guard test looking for private spellings walked past
 # it. It read `role == "ADMIN" or is_admin`, which is now one fact and not two.
-from common.permissions import is_org_admin  # noqa: F401
+from common.permissions import is_org_admin, is_theirs, reach  # noqa: F401
 from tasks.models import Task
 
 _DENIED = "You do not have Permission to perform this action"
@@ -45,7 +49,13 @@ def visible_tasks_qs(profile):
     qs = Task.objects.filter(org=profile.org)
     if is_org_admin(profile):
         return qs
-    return qs.filter(Q(created_by=profile.user) | Q(assigned_to=profile)).distinct()
+    people = reach(profile)
+    return qs.filter(
+        Q(created_by__in=people.users)
+        | Q(assigned_to__in=people.profiles)
+        | Q(parent__created_by__in=people.users)
+        | Q(parent__assigned_to__in=people.profiles)
+    ).distinct()
 
 
 def get_task_or_404(profile, pk):
@@ -69,9 +79,9 @@ def has_task_access(profile, task):
     """Non-raising form of `access`, for deciding what to put in a response."""
     if is_org_admin(profile):
         return True
-    if profile.user_id == task.created_by_id:
+    if is_theirs(profile, task):
         return True
-    return profile.id in {p.id for p in task.assigned_to.all()}
+    return bool(task.parent_id) and has_task_access(profile, task.parent)
 
 
 def assert_task_access(profile, task):
@@ -84,7 +94,9 @@ def has_task_delete_access(profile, task):
     """Non-raising form of `delete`."""
     if is_org_admin(profile):
         return True
-    return profile.user_id == task.created_by_id
+    if profile.user_id == task.created_by_id:
+        return True
+    return bool(task.parent_id) and has_task_delete_access(profile, task.parent)
 
 
 def assert_task_delete_access(profile, task):

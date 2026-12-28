@@ -61,7 +61,10 @@ void main() {
         ...moduleOverrides(off),
         accountsProvider.overrideWith(_FakeAccounts.new),
       ],
-      child: const MaterialApp(home: AccountDetailScreen(accountId: 'a1')),
+      child: MaterialApp(
+        theme: AppTheme.light,
+        home: AccountDetailScreen(accountId: 'a1'),
+      ),
     );
 
     testWidgets(
@@ -113,8 +116,8 @@ void main() {
           await tester.pumpAndSettle();
           expect(
             find.text(
-              'Deleting Northwind cannot be undone. Its deals and tickets are '
-              'deleted with it, and its contacts lose the link.',
+              'The deals and tickets of Northwind are deleted with it. You '
+              'can restore them together from the recycle bin within 30 days.',
             ),
             findsOneWidget,
           );
@@ -143,7 +146,7 @@ void main() {
           dealsProvider.overrideWith(() => _FakeDeals(deal)),
           dealPipelinesProvider.overrideWith(_FakePipelines.new),
         ],
-        child: MaterialApp.router(routerConfig: router),
+        child: MaterialApp.router(theme: AppTheme.light, routerConfig: router),
       );
     }
 
@@ -235,7 +238,7 @@ void main() {
         ...moduleOverrides(off),
         solutionsProvider.overrideWith(_OneArticle.new),
       ],
-      child: const MaterialApp(home: SolutionsListScreen()),
+      child: MaterialApp(theme: AppTheme.light, home: SolutionsListScreen()),
     );
 
     testWidgets('the linked-ticket count shows only while Tickets is on', (
@@ -309,7 +312,7 @@ void main() {
         ...moduleOverrides(off),
         productsProvider.overrideWith(_FakeProducts.new),
       ],
-      child: const MaterialApp(home: ProductsListScreen()),
+      child: MaterialApp(theme: AppTheme.light, home: ProductsListScreen()),
     );
 
     testWidgets('products drop their invoice captions while Invoices is off', (
@@ -335,17 +338,23 @@ void main() {
             ...moduleOverrides(off),
             notificationsProvider.overrideWith(_EmptyNotifications.new),
           ],
-          child: const MaterialApp(home: NotificationsScreen()),
+          child: MaterialApp(
+            theme: AppTheme.light,
+            home: NotificationsScreen(),
+          ),
         );
         await tester.pumpWidget(app(const []));
         await tester.pumpAndSettle();
-        expect(find.textContaining('CRM ticket activity'), findsOneWidget);
+        expect(
+          find.textContaining('leads, tasks and tickets assigned'),
+          findsOneWidget,
+        );
         await tester.pumpWidget(app(const ['tickets']));
         await tester.pumpAndSettle();
         expect(
           find.text(
-            'Notifications arrive for automation rules and updates from '
-            'BottleCRM Support.',
+            'Notifications arrive for leads and tasks assigned to you, '
+            'automation rules, and updates from BottleCRM Support.',
           ),
           findsOneWidget,
         );
@@ -361,9 +370,14 @@ void main() {
           key: UniqueKey(),
           overrides: moduleOverrides(const ['tickets', 'invoices']),
           child: MaterialApp(
+            theme: AppTheme.light,
             home: Builder(
               builder: (context) => TextButton(
-                onPressed: () => showCustomFieldFormSheet(context, null),
+                onPressed: () => showCustomFieldFormSheet(
+                  context,
+                  null,
+                  onSave: (_) async => null,
+                ),
                 child: const Text('open'),
               ),
             ),
@@ -395,9 +409,14 @@ void main() {
           key: UniqueKey(),
           overrides: modulesOverrides(fake),
           child: MaterialApp(
+            theme: AppTheme.light,
             home: Builder(
               builder: (context) => TextButton(
-                onPressed: () => showCustomFieldFormSheet(context, null),
+                onPressed: () => showCustomFieldFormSheet(
+                  context,
+                  null,
+                  onSave: (_) async => null,
+                ),
                 child: const Text('open'),
               ),
             ),
@@ -429,7 +448,7 @@ void main() {
         ...moduleOverrides(off),
         webFormsProvider.overrideWith(_NoWebForms.new),
       ],
-      child: const MaterialApp(home: WebFormsScreen()),
+      child: MaterialApp(theme: AppTheme.light, home: WebFormsScreen()),
     );
 
     testWidgets('web forms offer only the targets that are on', (tester) async {

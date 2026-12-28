@@ -44,6 +44,9 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
         actions: [
           if (unreadCount > 0)
             TextButton(
+              style: TextButton.styleFrom(
+                minimumSize: AppLayout.buttonMinSizeInRow,
+              ),
               onPressed: _markAllRead,
               child: const Text('Mark all read'),
             ),
@@ -78,6 +81,18 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
         ],
       ),
     );
+  }
+
+  /// The records that can be assigned, named only while their module is on.
+  String _assigned() {
+    final on = [
+      for (final key in const ['leads', 'tasks', 'tickets'])
+        if (ref.watch(moduleOnProvider(key))) key,
+    ];
+    if (on.isEmpty) return '';
+    final last = on.removeLast();
+    return '${on.isEmpty ? '' : '${on.join(', ')} and '}$last assigned to '
+        'you, ';
   }
 
   Widget _filterBar(NotificationFeed feed) {
@@ -133,11 +148,8 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
           ),
           const SizedBox(height: 6),
           Text(
-            ref.watch(moduleOnProvider('tickets'))
-                ? 'Notifications arrive for CRM ticket activity, automation '
-                      'rules, and updates from BottleCRM Support.'
-                : 'Notifications arrive for automation rules and updates from '
-                      'BottleCRM Support.',
+            'Notifications arrive for ${_assigned()}automation rules, and '
+            'updates from BottleCRM Support.',
             textAlign: TextAlign.center,
             style: AppTypography.body.copyWith(color: AppColors.textSecondary),
           ),
@@ -163,13 +175,15 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
         ? n.estimateText ?? 'A client accepted an estimate.'
         : n.verb == 'estimate.declined'
         ? n.estimateText ?? 'A client declined an estimate.'
+        : n.approvalText != null
+        ? n.approvalText
         : n.verb == 'project.retainer_invoice'
         ? n.retainerText ?? 'A retainer invoice was drafted.'
         : n.verb.startsWith('lead.')
         ? n.leadText
         : n.verb == 'real_estate.match' || n.verb == 'education.seat_open'
         ? n.recordAlertText
-        : null;
+        : n.assignedText ?? n.deadlineText;
     return InkWell(
       // Tapping opens the ticket and marks it read. With no resolvable ticket
       // the row still marks read, because otherwise the only way to clear an
@@ -417,7 +431,14 @@ class _AutomationIcon extends StatelessWidget {
         'project.budget' => LucideIcons.gauge,
         'estimate.accepted' => LucideIcons.fileCheck,
         'estimate.declined' => LucideIcons.fileX,
+        'estimate.approval_requested' => LucideIcons.shieldCheck,
+        'estimate.approval_approved' => LucideIcons.fileCheck,
+        'estimate.approval_rejected' => LucideIcons.fileX,
         'project.retainer_invoice' => LucideIcons.receipt,
+        'task.assigned' => LucideIcons.listTodo,
+        'case.assigned' => LucideIcons.userPlus,
+        'case.due_soon' => LucideIcons.clock,
+        'case.overdue' => LucideIcons.triangleAlert,
         'lead.assigned' => LucideIcons.userPlus,
         'lead.created' => LucideIcons.userPlus,
         'lead.enquired' => LucideIcons.messageCircle,

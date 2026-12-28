@@ -111,6 +111,10 @@ class RequireOrgContext:
         # policy, like `personal_access_token`) and sets the context before it
         # reads `task`. See common/views/calendar_feed_views.py.
         "/api/public/calendar/",
+        # Unsubscribe link in the morning email. Anonymous by design: the signed
+        # token is the credential, and the view touches only `profile`, which
+        # has no RLS policy.
+        "/api/public/daily-email/",
         # Customer portal sign-in. Anonymous by design: the caller has no org
         # claim yet, so the view takes the org from the URL and sets the RLS
         # context itself before it reads `contacts`.
@@ -157,14 +161,10 @@ class RequireOrgContext:
         "/healthz/",
         "/api/packs/",
         "/api/auth/logout/",
-        # crm_lark bridges. Health probes are anonymous, and the webhooks are
-        # POSTed by BottleCRM / Lark with a signature instead of a session, so
-        # there is no org claim to require. The bridge tables carry no RLS
-        # policy. Exact match so nothing else under these prefixes inherits it.
-        "/api/agent-bridge/health/",
-        "/api/agent-bridge/webhook/",
-        "/api/lark-bridge/health/",
-        "/api/lark-bridge/webhook/",
+        # About the person, not an org: someone in no org can delete their
+        # account, and someone restoring it has no session at all.
+        "/api/auth/account-deletion/",
+        "/api/auth/account-restore/",
     ]
 
     # Routes exempt by their resolved, namespaced URL name, for an anonymous

@@ -3,6 +3,7 @@ from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from common.client_version import is_legacy_phone
+from common.marketing_consent import ConsentStampMixin
 from common.serializer import (
     ProfileSerializer,
     TagsSerializer,
@@ -12,6 +13,7 @@ from common.serializer import (
 from common.utils import LEAD_STATUS
 from contacts.serializer import ContactPickerSerializer
 from leads.access import has_lead_access, visible_leads_qs
+from leads.campaigns import CampaignTagsField
 from leads.models import Lead, LeadPipeline, LeadStage
 from leads.source_rules import check_source
 from leads.workflow import IRREVERSIBLE_STATUSES
@@ -25,6 +27,7 @@ class LeadResponderSerializer(serializers.Serializer):
 
 
 class LeadSerializer(serializers.ModelSerializer):
+    campaign_tags = CampaignTagsField()
     # Neither client reads these; the name is enough to say who they are.
     contacts = ContactPickerSerializer(read_only=True, many=True)
     assigned_to = ProfileSerializer(read_only=True, many=True)
@@ -36,6 +39,8 @@ class LeadSerializer(serializers.ModelSerializer):
     # queryset this serializer reads is built with.
     waiting_since = serializers.DateTimeField(read_only=True, allow_null=True)
     is_unanswered = serializers.BooleanField(read_only=True)
+    # From `automation.scoring.with_score`; null where that was not asked for.
+    score = serializers.IntegerField(read_only=True, allow_null=True)
 
     class Meta:
         model = Lead
@@ -56,6 +61,10 @@ class LeadSerializer(serializers.ModelSerializer):
             "source",
             "source_detail",
             "source_ref",
+            "campaign_tags",
+            "marketing_consent",
+            "marketing_consent_at",
+            "marketing_consent_source",
             "industry",
             "rating",
             "opportunity_amount",
@@ -102,6 +111,7 @@ class LeadSerializer(serializers.ModelSerializer):
             "last_outbound_at",
             "waiting_since",
             "is_unanswered",
+            "score",
         )
         # is_sample is server-set only (see leads/models.py). Read-only here
         # even though this serializer is a read/list path today (writes go
@@ -140,7 +150,7 @@ class LeadPickerSerializer(serializers.ModelSerializer):
         fields = ("id", "title", "first_name", "last_name")
 
 
-class LeadCreateSerializer(serializers.ModelSerializer):
+class LeadCreateSerializer(ConsentStampMixin, serializers.ModelSerializer):
     # The floors mirror `lead_probability_range` and `lead_amount_non_negative`.
     # Without them a negative value passed validation and the check constraint
     # turned it into an IntegrityError, a 500 on create and update.
@@ -262,6 +272,7 @@ class LeadCreateSerializer(serializers.ModelSerializer):
             "job_title",
             "website",
             "linkedin_url",
+            "marketing_consent",
             # Sales Pipeline
             "status",
             "source",
@@ -315,6 +326,7 @@ class LeadCreateSwaggerSerializer(serializers.ModelSerializer):
             "job_title",
             "website",
             "linkedin_url",
+            "marketing_consent",
             # Sales Pipeline
             "status",
             "source",
@@ -537,6 +549,7 @@ class LeadKanbanCardSerializer(serializers.ModelSerializer):
     assigned_to = ProfileSerializer(read_only=True, many=True)
     full_name = serializers.SerializerMethodField()
     can_move = serializers.SerializerMethodField()
+    score = serializers.IntegerField(read_only=True, allow_null=True)
 
     class Meta:
         model = Lead
@@ -547,6 +560,7 @@ class LeadKanbanCardSerializer(serializers.ModelSerializer):
             "company_name",
             "email",
             "rating",
+            "score",
             "opportunity_amount",
             "currency",
             "status",

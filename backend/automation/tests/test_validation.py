@@ -855,6 +855,8 @@ def test_the_serializer_shows_the_owner_and_read_only_columns(org_a, admin_profi
         "actions",
         "is_active",
         "position",
+        "stop_processing",
+        "wait_hours",
         "owner",
         "switched_on_at",
         "paused_reason",

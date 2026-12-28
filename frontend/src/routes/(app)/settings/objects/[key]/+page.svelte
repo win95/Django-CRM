@@ -6,7 +6,7 @@
    * restore and delete are offered; the rest reads as plain text. The server
    * refuses what the page hides.
    */
-  import { enhance } from '$app/forms';
+  import { enhance } from '#lib/enhance.js';
   import { resolve } from '$app/paths';
   import { asInternalPath } from '#lib/utils/paths.js';
   import PageHeader from '#lib/v2/components/PageHeader.svelte';
@@ -69,9 +69,9 @@
 
 <PageHeader title={def.label_plural}>
   {#snippet crumb()}
-    <a class="o-back" href={resolve(asInternalPath('/settings/objects'))}
-      ><ChevronLeft size={13} />Custom objects</a
-    >
+    <a class="o-back" href={resolve(asInternalPath('/settings/objects'))}>
+      <ChevronLeft size={13} />Custom objects
+    </a>
   {/snippet}
   {#snippet sub()}
     <code class="o-key">{def.key}</code>
@@ -108,7 +108,7 @@
     {/each}
 
     {#if data.can_edit && !def.customizable}
-      <p class="v2-sub" style="font-size:12.5px;margin:0 0 16px;max-width:66ch">
+      <p class="v2-sub" style="font-size:var(--v2-text-sm);margin:0 0 16px;max-width:66ch">
         Your organization's plan does not include custom objects.
         {#if plansHref}
           <a href={resolve(asInternalPath(plansHref))}>See plans</a>
@@ -327,7 +327,7 @@
                 {/each}
               </select>
             {:else}
-              <div style="font-size:13px">{TYPE_LABEL[current.field_type]}</div>
+              <div style="font-size:var(--v2-text-md)">{TYPE_LABEL[current.field_type]}</div>
               <p class="v2-hint">Fixed after creation.</p>
             {/if}
           </div>
@@ -352,7 +352,7 @@
             {:else}
               <div class="v2-field">
                 <label for="f-linked">Links to</label>
-                <div id="f-linked" style="font-size:13px">
+                <div id="f-linked" style="font-size:var(--v2-text-md)">
                   {targetLabel(current.target)}, {current.many ? 'several records' : 'one record'}
                 </div>
                 <p class="v2-hint">Fixed after creation.</p>
@@ -368,6 +368,7 @@
                   <input type="hidden" name="option_value" value={row.value} />
                   <input
                     id={i === 0 ? 'f-choices' : undefined}
+                    aria-label={i === 0 ? undefined : `Choice ${i + 1}`}
                     class="v2-input"
                     name="option_label"
                     bind:value={row.label}
@@ -432,13 +433,13 @@
     {:else}
       <div class="v2-card" style="overflow:hidden">
         {#each data.fields as f (f.key)}
-          <div class="v2-setting o-field" style="opacity:{f.is_active ? 1 : 0.6}">
+          <div class="v2-setting o-field" class:v2-off={!f.is_active}>
             <div class="v2-setting-body">
               <div style="display:flex;gap:7px;align-items:baseline;flex-wrap:wrap">
                 <b style="display:inline">{f.label}</b>
                 <code class="o-key">{f.key}</code>
               </div>
-              <span class="v2-sub" style="font-size:11.5px">
+              <span class="v2-sub" style="font-size:var(--v2-text-xs)">
                 {TYPE_LABEL[f.field_type] ?? f.field_type}
                 {#if f.field_type === 'link'}
                   · {targetLabel(f.target)}, {f.many ? 'several' : 'one'}
@@ -496,7 +497,7 @@
     flex: 1 1 220px;
     min-width: 0;
   }
-  @media (max-width: 767px) {
+  @media (max-width: 768px) {
     .o-board .v2-btn {
       min-height: 44px;
     }
@@ -514,7 +515,7 @@
   }
   .o-key {
     font-family: var(--v2-mono);
-    font-size: 11px;
+    font-size: var(--v2-text-xs);
     color: var(--v2-slate);
     background: var(--v2-hover);
     border-radius: 3px;
@@ -543,7 +544,7 @@
   }
   .o-summary dd {
     margin: 2px 0 0;
-    font-size: 13px;
+    font-size: var(--v2-text-md);
   }
   .o-fields-head {
     display: flex;

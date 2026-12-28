@@ -1,6 +1,7 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
-  import { enhance, type SubmitFunction } from '$app/forms';
+  import type { SubmitFunction } from '$app/forms';
+  import { enhance } from '#lib/enhance.js';
   import { invalidateAll } from '$app/navigation';
   import { onMount, untrack } from 'svelte';
   import { asInternalPath } from '#lib/utils/paths.js';
@@ -148,9 +149,9 @@
       <a class="v2-btn" href={resolve(`projects/${project.id}/edit`)}>Edit</a>
     {/if}
     {#if data.offers.billTime}
-      <a class="v2-btn" href={resolve(asInternalPath(`/projects/${project.id}?bill=1`))}
-        >Bill time</a
-      >
+      <a class="v2-btn" href={resolve(asInternalPath(`/projects/${project.id}?bill=1`))}>
+        Bill time
+      </a>
     {/if}
     {#if data.canDelete}
       <ConfirmAction
@@ -325,9 +326,9 @@
             <div>
               <div class="meter-head">
                 <span class="v2-label">Hours budget</span>
-                <span class="v2-num" style="color:var(--v2-{hoursMeter.tone})"
-                  >{hoursMeter.percent}%</span
-                >
+                <span class="v2-num" style="color:var(--v2-{hoursMeter.tone})">
+                  {hoursMeter.percent}%
+                </span>
               </div>
               <div class="v2-bar" role="img" aria-label="{hoursMeter.percent}% of the hours budget">
                 <i style="width:{hoursMeter.width}%;background:var(--v2-{hoursMeter.tone})"></i>
@@ -342,9 +343,9 @@
             <div>
               <div class="meter-head">
                 <span class="v2-label">{isFixedFee ? 'Fee' : 'Budget amount'}</span>
-                <span class="v2-num" style="color:var(--v2-{amountMeter.tone})"
-                  >{amountMeter.percent}%</span
-                >
+                <span class="v2-num" style="color:var(--v2-{amountMeter.tone})">
+                  {amountMeter.percent}%
+                </span>
               </div>
               <div class="v2-bar" role="img" aria-label="{amountMeter.percent}% of the budget">
                 <i style="width:{amountMeter.width}%;background:var(--v2-{amountMeter.tone})"></i>
@@ -501,19 +502,24 @@
           <button
             type="button"
             aria-pressed={tasksView === 'list'}
-            onclick={() => (tasksView = 'list')}>List</button
+            onclick={() => (tasksView = 'list')}
           >
+            List
+          </button>
           <button
             type="button"
             aria-pressed={tasksView === 'board'}
-            onclick={() => (tasksView = 'board')}>By status</button
+            onclick={() => (tasksView = 'board')}
           >
+            By status
+          </button>
         </div>
         <a
           class="v2-btn v2-btn-primary"
           href={resolve(asInternalPath(`/tasks/new?project=${project.id}`))}
-          ><Plus size={13} />New task</a
         >
+          <Plus size={13} />New task
+        </a>
       </div>
       {#if data.tasks === null}
         <p class="v2-sub small">The tasks could not be loaded. Nothing else here is affected.</p>
@@ -539,6 +545,9 @@
                       <a class="v2-row-link" href={resolve(`tasks/${t.id}`)}>
                         <span class="v2-table-primary">{t.title}</span>
                       </a>
+                      {#if t.parent}
+                        <span class="v2-table-secondary">Part of {t.parent.title}</span>
+                      {/if}
                     </td>
                     <td data-m="tag"><Pill tone={TASK_STATUS_TONE[t.status]}>{t.status}</Pill></td>
                     <td data-m="meta">{t.due_date ? `Due ${shortDate(t.due_date)}` : ''}</td>
@@ -572,8 +581,15 @@
               {#each lane as t (t.id)}
                 <a class="v2-deal-card" href={resolve(`tasks/${t.id}`)}>
                   <div style="font-weight:600">{t.title}</div>
+                  {#if t.parent}
+                    <div class="v2-sub" style="font-size:var(--v2-text-xs)">
+                      Part of {t.parent.title}
+                    </div>
+                  {/if}
                   {#if t.due_date}
-                    <div class="v2-sub" style="font-size:11.5px">Due {shortDate(t.due_date)}</div>
+                    <div class="v2-sub" style="font-size:var(--v2-text-xs)">
+                      Due {shortDate(t.due_date)}
+                    </div>
                   {/if}
                 </a>
               {:else}
@@ -591,9 +607,9 @@
             <div class="v2-sub small">
               <b class="v2-num">{hoursText(burn.logged_hours)}</b> logged by everyone ·
               {hoursText(burn.billable_hours)} billable ·
-              <a href={resolve(asInternalPath(`/timesheet/report?project=${project.id}`))}
-                >Who logged it</a
-              >
+              <a href={resolve(asInternalPath(`/timesheet/report?project=${project.id}`))}>
+                Who logged it
+              </a>
             </div>
           </div>
           {#if myTimer}
@@ -745,14 +761,17 @@
                       {:else if confirmDelete === e.id}
                         <form method="POST" action="?/deleteTime" use:enhance={timeSubmit}>
                           <input type="hidden" name="entry_id" value={e.id} />
-                          <button class="v2-btn v2-btn-sm danger" disabled={timeBusy}>Delete</button
-                          >
+                          <button class="v2-btn v2-btn-sm danger" disabled={timeBusy}>
+                            Delete
+                          </button>
                         </form>
                         <button
                           type="button"
                           class="v2-btn v2-btn-sm"
-                          onclick={() => (confirmDelete = '')}>Keep</button
+                          onclick={() => (confirmDelete = '')}
                         >
+                          Keep
+                        </button>
                       {:else}
                         {#if !billable}
                           <!-- A non-billable project's time stays non-billable. -->
@@ -831,9 +850,9 @@
                       </Pill>
                     </td>
                     <td data-m="meta">{inv.issue_date ? shortDate(inv.issue_date) : ''}</td>
-                    <td class="v2-r v2-num" data-m="meta"
-                      >{money(inv.total_amount, inv.currency)}</td
-                    >
+                    <td class="v2-r v2-num" data-m="meta">
+                      {money(inv.total_amount, inv.currency)}
+                    </td>
                   </tr>
                 {/each}
               </tbody>
@@ -870,14 +889,14 @@
   .p-error {
     margin: 0;
     padding: 9px 12px;
-    font-size: 12.5px;
+    font-size: var(--v2-text-sm);
     color: var(--v2-clay);
     background: color-mix(in srgb, var(--v2-clay) 8%, transparent);
     border: 1px solid color-mix(in srgb, var(--v2-clay) 25%, transparent);
-    border-radius: 7px;
+    border-radius: 6px;
   }
   .small {
-    font-size: 12.5px;
+    font-size: var(--v2-text-sm);
     margin: 0;
   }
   .panel {
@@ -891,7 +910,7 @@
     gap: 8px;
   }
   .panel-text {
-    font-size: 13px;
+    font-size: var(--v2-text-md);
     margin: 10px 0;
   }
   .retainer-fee {
@@ -901,7 +920,7 @@
   }
   .retainer-line {
     margin: 2px 0;
-    font-size: 13px;
+    font-size: var(--v2-text-md);
     overflow-wrap: anywhere;
   }
   .retainer-bill {
@@ -952,7 +971,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: 12.5px;
+    font-size: var(--v2-text-sm);
     cursor: pointer;
   }
   .meters {
@@ -976,7 +995,7 @@
     margin: 4px 0 10px;
   }
   .description {
-    font-size: 13px;
+    font-size: var(--v2-text-md);
     line-height: 1.6;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
@@ -994,7 +1013,7 @@
     min-height: 36px;
   }
   .person-name {
-    font-size: 13px;
+    font-size: var(--v2-text-md);
     font-weight: 550;
     min-width: 0;
     overflow-wrap: anywhere;
@@ -1009,18 +1028,18 @@
   }
   .tab-head > .v2-sub {
     margin-right: auto;
-    font-size: 12.5px;
+    font-size: var(--v2-text-sm);
   }
   .seg {
     display: flex;
     border: 1px solid var(--v2-line);
-    border-radius: 7px;
+    border-radius: 6px;
     overflow: hidden;
   }
   .seg button {
     padding: 5px 11px;
     font: inherit;
-    font-size: 12px;
+    font-size: var(--v2-text-sm);
     color: var(--v2-slate);
     background: var(--v2-card);
     border: 0;
@@ -1080,13 +1099,13 @@
   }
   .running {
     margin-left: 6px;
-    font-size: 11px;
+    font-size: var(--v2-text-xs);
     font-weight: 600;
-    color: var(--v2-ember);
+    color: var(--v2-accent);
   }
   .entry-task {
     display: block;
-    font-size: 11.5px;
+    font-size: var(--v2-text-xs);
   }
   .row-actions {
     white-space: nowrap;

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/api_config.dart';
 import '../data/api/schema.g.dart' as api;
@@ -23,12 +24,16 @@ class LeadDetail {
   /// when it was not sent.
   final bool canDelete;
 
+  /// The scoring rules that hold for the lead, by name and points.
+  final List<({String name, int points})> scoreRules;
+
   const LeadDetail({
     required this.lead,
     this.customFieldDefinitions = const [],
     this.assignableUsers = const [],
     this.stage,
     this.canDelete = false,
+    this.scoreRules = const [],
   });
 }
 
@@ -68,6 +73,10 @@ class LeadFilters {
   final Set<LeadStatus> statuses;
   // A source key. The org edits its list, so any key is taken as given.
   final String? source;
+  // `utm_campaign`, which only a saved view from the web sets.
+  final String? campaign;
+  // `given`, `withdrawn` or `none`, likewise.
+  final String? consent;
   final LeadRating? rating;
   // Assignee profile id. null = anyone (no filter).
   final String? assignedToId;
@@ -82,10 +91,15 @@ class LeadFilters {
   /// Leads waiting for a first reply, oldest wait first (server-side).
   final bool unanswered;
 
+  /// Highest score first (server-side).
+  final bool byScore;
+
   const LeadFilters({
     this.search,
     this.statuses = const {},
     this.source,
+    this.campaign,
+    this.consent,
     this.rating,
     this.assignedToId,
     this.assignedToLabel,
@@ -93,6 +107,7 @@ class LeadFilters {
     this.tagLabel,
     this.nextFollowUp,
     this.unanswered = false,
+    this.byScore = false,
   });
 
   /// The single selected status, or null when none or several are selected.
@@ -150,6 +165,8 @@ class LeadFilters {
           ?match(LeadStatus.values, raw, (s) => s.value),
       },
       source: source == null || source.isEmpty ? null : source,
+      campaign: one('campaign'),
+      consent: one('marketing_consent'),
       rating: match(LeadRating.values, one('rating'), (r) => r.value),
       assignedToId: assignee,
       assignedToLabel: assignee == null ? null : assignedToLabel,
@@ -157,6 +174,7 @@ class LeadFilters {
       tagLabel: tag == null ? null : tagLabel,
       nextFollowUp: one('next_follow_up'),
       unanswered: one('unanswered') == 'true',
+      byScore: one('sort') == 'score',
     );
   }
 
@@ -164,11 +182,14 @@ class LeadFilters {
       (search == null || search!.isEmpty) &&
       statuses.isEmpty &&
       source == null &&
+      campaign == null &&
+      consent == null &&
       rating == null &&
       (assignedToId == null || assignedToId!.isEmpty) &&
       tagId == null &&
       nextFollowUp == null &&
-      !unanswered;
+      !unanswered &&
+      !byScore;
 
   bool get isActive => !isEmpty;
 
@@ -179,6 +200,8 @@ class LeadFilters {
     bool search = false,
     bool status = false,
     bool source = false,
+    bool campaign = false,
+    bool consent = false,
     bool rating = false,
     bool assignedTo = false,
     bool tag = false,
@@ -189,6 +212,8 @@ class LeadFilters {
       search: search ? null : this.search,
       statuses: status ? const {} : statuses,
       source: source ? null : this.source,
+      campaign: campaign ? null : this.campaign,
+      consent: consent ? null : this.consent,
       rating: rating ? null : this.rating,
       assignedToId: assignedTo ? null : assignedToId,
       assignedToLabel: assignedTo ? null : assignedToLabel,
@@ -196,6 +221,7 @@ class LeadFilters {
       tagLabel: tag ? null : tagLabel,
       nextFollowUp: nextFollowUp ? null : this.nextFollowUp,
       unanswered: unanswered ? false : this.unanswered,
+      byScore: byScore,
     );
   }
 
@@ -203,6 +229,8 @@ class LeadFilters {
     search: (value == null || value.isEmpty) ? null : value,
     statuses: statuses,
     source: source,
+    campaign: campaign,
+    consent: consent,
     rating: rating,
     assignedToId: assignedToId,
     assignedToLabel: assignedToLabel,
@@ -210,6 +238,7 @@ class LeadFilters {
     tagLabel: tagLabel,
     nextFollowUp: nextFollowUp,
     unanswered: unanswered,
+    byScore: byScore,
   );
 
   LeadFilters withStatus(LeadStatus? value) =>
@@ -219,6 +248,8 @@ class LeadFilters {
     search: search,
     statuses: value,
     source: source,
+    campaign: campaign,
+    consent: consent,
     rating: rating,
     assignedToId: assignedToId,
     assignedToLabel: assignedToLabel,
@@ -226,12 +257,15 @@ class LeadFilters {
     tagLabel: tagLabel,
     nextFollowUp: nextFollowUp,
     unanswered: unanswered,
+    byScore: byScore,
   );
 
   LeadFilters withSource(String? value) => LeadFilters(
     search: search,
     statuses: statuses,
     source: value,
+    campaign: campaign,
+    consent: consent,
     rating: rating,
     assignedToId: assignedToId,
     assignedToLabel: assignedToLabel,
@@ -239,12 +273,15 @@ class LeadFilters {
     tagLabel: tagLabel,
     nextFollowUp: nextFollowUp,
     unanswered: unanswered,
+    byScore: byScore,
   );
 
   LeadFilters withRating(LeadRating? value) => LeadFilters(
     search: search,
     statuses: statuses,
     source: source,
+    campaign: campaign,
+    consent: consent,
     rating: value,
     assignedToId: assignedToId,
     assignedToLabel: assignedToLabel,
@@ -252,12 +289,15 @@ class LeadFilters {
     tagLabel: tagLabel,
     nextFollowUp: nextFollowUp,
     unanswered: unanswered,
+    byScore: byScore,
   );
 
   LeadFilters withAssignee({String? id, String? label}) => LeadFilters(
     search: search,
     statuses: statuses,
     source: source,
+    campaign: campaign,
+    consent: consent,
     rating: rating,
     assignedToId: id,
     assignedToLabel: label,
@@ -265,12 +305,15 @@ class LeadFilters {
     tagLabel: tagLabel,
     nextFollowUp: nextFollowUp,
     unanswered: unanswered,
+    byScore: byScore,
   );
 
   LeadFilters withTag({String? id, String? label}) => LeadFilters(
     search: search,
     statuses: statuses,
     source: source,
+    campaign: campaign,
+    consent: consent,
     rating: rating,
     assignedToId: assignedToId,
     assignedToLabel: assignedToLabel,
@@ -278,12 +321,15 @@ class LeadFilters {
     tagLabel: label,
     nextFollowUp: nextFollowUp,
     unanswered: unanswered,
+    byScore: byScore,
   );
 
   LeadFilters withUnanswered(bool value) => LeadFilters(
     search: search,
     statuses: statuses,
     source: source,
+    campaign: campaign,
+    consent: consent,
     rating: rating,
     assignedToId: assignedToId,
     assignedToLabel: assignedToLabel,
@@ -291,12 +337,31 @@ class LeadFilters {
     tagLabel: tagLabel,
     nextFollowUp: nextFollowUp,
     unanswered: value,
+    byScore: byScore,
+  );
+
+  LeadFilters withByScore(bool value) => LeadFilters(
+    search: search,
+    statuses: statuses,
+    source: source,
+    campaign: campaign,
+    consent: consent,
+    rating: rating,
+    assignedToId: assignedToId,
+    assignedToLabel: assignedToLabel,
+    tagId: tagId,
+    tagLabel: tagLabel,
+    nextFollowUp: nextFollowUp,
+    unanswered: unanswered,
+    byScore: value,
   );
 
   LeadFilters withNextFollowUp(String? value) => LeadFilters(
     search: search,
     statuses: statuses,
     source: source,
+    campaign: campaign,
+    consent: consent,
     rating: rating,
     assignedToId: assignedToId,
     assignedToLabel: assignedToLabel,
@@ -304,6 +369,7 @@ class LeadFilters {
     tagLabel: tagLabel,
     nextFollowUp: value,
     unanswered: unanswered,
+    byScore: byScore,
   );
 }
 
@@ -314,11 +380,15 @@ class LeadsListData {
   final bool hasMore;
   final int currentOffset;
 
+  /// Whether any scoring rule counts, so the list can be put in that order.
+  final bool scoring;
+
   const LeadsListData({
     this.leads = const [],
     this.totalCount = 0,
     this.hasMore = true,
     this.currentOffset = 0,
+    this.scoring = false,
   });
 
   /// The API marks each lead answered or not, so it can list unanswered ones.
@@ -336,6 +406,7 @@ class LeadsListData {
       totalCount: totalCount ?? this.totalCount,
       hasMore: hasMore ?? this.hasMore,
       currentOffset: currentOffset ?? this.currentOffset,
+      scoring: scoring,
     );
   }
 }
@@ -388,6 +459,8 @@ class LeadsNotifier extends AsyncNotifier<LeadsListData> {
       if (f.statuses.isNotEmpty)
         'status': f.statuses.map((s) => s.value).toList(),
       if (f.source != null) 'source': f.source!,
+      if (f.campaign != null) 'campaign': f.campaign!,
+      if (f.consent != null) 'marketing_consent': f.consent!,
       if (f.rating != null) 'rating': f.rating!.value,
       if (f.assignedToId != null && f.assignedToId!.isNotEmpty)
         'assigned_to': f.assignedToId!,
@@ -395,6 +468,7 @@ class LeadsNotifier extends AsyncNotifier<LeadsListData> {
       if (f.nextFollowUp != null && f.nextFollowUp!.isNotEmpty)
         'next_follow_up': f.nextFollowUp!,
       if (f.unanswered) 'unanswered': 'true',
+      if (f.byScore) 'sort': 'score',
     };
   }
 
@@ -430,6 +504,7 @@ class LeadsNotifier extends AsyncNotifier<LeadsListData> {
       totalCount: totalCount,
       hasMore: newLeads.length >= _pageSize,
       currentOffset: offset + newLeads.length,
+      scoring: data.scoring == true,
     );
   }
 
@@ -459,8 +534,7 @@ class LeadsNotifier extends AsyncNotifier<LeadsListData> {
       final response = await _apiService.get(url);
 
       if (!response.success || response.data == null) {
-        // ignore: avoid_print
-        print(
+        debugPrint(
           '[leads_provider] getLeadDetail($id) HTTP failed: '
           'status=${response.statusCode} message=${response.message}',
         );
@@ -471,8 +545,7 @@ class LeadsNotifier extends AsyncNotifier<LeadsListData> {
       final data = api.LeadDetailResponse.fromJson(response.data!);
       final leadObj = data.leadObj;
       if (leadObj == null) {
-        // ignore: avoid_print
-        print('[leads_provider] getLeadDetail($id): missing lead_obj');
+        debugPrint('[leads_provider] getLeadDetail($id): missing lead_obj');
         return null;
       }
 
@@ -503,10 +576,13 @@ class LeadsNotifier extends AsyncNotifier<LeadsListData> {
         // `lead_obj.stage` is only an id; the names travel beside it.
         stage: LeadStageRef.fromJson(data.pipelineStage?.json),
         canDelete: data.canDelete ?? false,
+        scoreRules: [
+          for (final r in data.scoreRules ?? const <api.LeadScoreRule>[])
+            (name: r.name ?? '', points: r.points ?? 0),
+        ],
       );
     } catch (e, st) {
-      // ignore: avoid_print
-      print('[leads_provider] getLeadDetail($id) threw: $e\n$st');
+      debugPrint('[leads_provider] getLeadDetail($id) threw: $e\n$st');
       return null;
     }
   }

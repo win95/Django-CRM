@@ -125,18 +125,25 @@ uv run celery -A crm worker --loglevel=INFO
 
 This process executes tasks queued by the API: sending the emails above, mention notifications,
 team-membership propagation, and more. A separate `celery beat` process is required for anything on
-a schedule: `backend/crm/celery.py` registers `app.conf.beat_schedule` with fifteen periodic
+a schedule: `backend/crm/celery.py` registers `app.conf.beat_schedule` with eighteen periodic
 entries, including recurring-invoice generation and overdue/expired-estimate checks (daily),
 outbound webhook retries and the [waiting-lead reminder](../features/lead-alerts.md#the-waiting-reminder)
 (every minute), SLA breach scanning for cases (every 5 minutes),
 stale-timer cleanup (every 30 minutes), retainer invoices (hourly, at 20 past: each project
-retainer's month is drafted within the hour after the org's own midnight), and nightly cleanup of
-read notifications, expired refresh-token records, webhook delivery logs and automation runs:
+retainer's month is drafted within the hour after the org's own midnight), the
+[morning email](../features/morning-email.md) (hourly, at 5 past), and nightly cleanup of
+read notifications, expired refresh-token records, webhook delivery logs, automation runs and
+[accounts whose 30 days are over](../features/deleting-an-account.md):
 
 ```bash
 cd backend
 uv run celery -A crm beat --loglevel=INFO
 ```
+
+Before beat is first started, or when restarting it after a long outage, run
+[`advance_missed_recurring_invoices`](../reference/management-commands.md#advance_missed_recurring_invoices)
+once (with `--dry-run` first) so recurring-invoice templates skip the periods missed while beat
+was off instead of billing them one a night until they catch up.
 
 Neither process is required for the API itself to answer requests, only for background and
 scheduled work to actually run. A running `beat` keeps the schedule it started with, so restart it

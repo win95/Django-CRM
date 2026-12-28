@@ -19,20 +19,26 @@
    * sentence, there is no banner. The duplicate warning is a real query (see
    * `findDuplicates`) and renders only when there is a match.
    */
+  import RecordHistory from '#lib/v2/components/RecordHistory.svelte';
+  import NextSteps from '#lib/v2/components/NextSteps.svelte';
+  import StatCard from '#lib/v2/components/StatCard.svelte';
   import PageHeader from '#lib/v2/components/PageHeader.svelte';
+  import RecordButtons from '#lib/v2/components/RecordButtons.svelte';
   import NextAction from '#lib/v2/components/NextAction.svelte';
   import Avatar from '#lib/v2/components/Avatar.svelte';
-  import Pill from '#lib/v2/components/Pill.svelte';
   import DuplicatesPanel from '#lib/v2/components/DuplicatesPanel.svelte';
   import ConfirmAction from '#lib/v2/components/ConfirmAction.svelte';
   import LogActivity from '#lib/v2/components/LogActivity.svelte';
   import InteractionIcon from '#lib/v2/components/InteractionIcon.svelte';
   import { money, relativeDays, relativeTime, daysSince, shortDate } from '#lib/v2/format.js';
   import { responseTimeText, secondsSince, spanText, whatsappHref } from '#lib/v2/interactions.js';
-  import { LEAD_STATUS_TONE, LEAD_STATUS_LABEL, industryLabel } from '#lib/v2/enums.js';
+  import { LEAD_STATUS_LABEL, industryLabel } from '#lib/v2/enums.js';
   import { sourceLabel } from '#lib/v2/lead-sources.js';
+  import { campaignRows } from '#lib/v2/campaigns.js';
+  import { pointsText } from '#lib/v2/scoring-rules.js';
+  import { CONSENT_LABELS, consentProof } from '#lib/v2/marketing-consent.js';
   import { t } from '#lib/terminology.js';
-  import { enhance } from '$app/forms';
+  import { enhance } from '#lib/enhance.js';
   import {
     ChevronRight,
     Mail,
@@ -46,6 +52,7 @@
   } from '@lucide/svelte';
   import RelatedRecords from '#lib/v2/components/RelatedRecords.svelte';
   import CustomFieldsCard from '#lib/v2/components/CustomFieldsCard.svelte';
+  import PersonalDataExport from '#lib/v2/components/PersonalDataExport.svelte';
   import { relatedView } from '#lib/v2/custom-objects.js';
   import { isOn } from '#lib/v2/modules.js';
   import type { PageData, PageProps } from './$types';
@@ -150,7 +157,7 @@
    * shouts is a page people stop reading.
    */
   let headline: {
-    tone: 'ember' | 'rust';
+    tone: 'accent' | 'rust';
     label: string;
     text: string;
     action: string | null;
@@ -166,7 +173,7 @@
     }
     if (!lead.assigned_to) {
       return {
-        tone: 'ember',
+        tone: 'accent',
         label: 'Needs an owner',
         text: lead.opportunity_amount
           ? `Worth ${money(lead.opportunity_amount, lead.currency)} and nobody owns it. Assign an owner before it goes cold.`
@@ -176,7 +183,7 @@
     }
     if (waited) {
       return {
-        tone: 'ember',
+        tone: 'accent',
         label: 'Waiting for a reply',
         text: `Waiting ${waited} for a first reply. Call or message ${firstName}, then log it here.`,
         action: null
@@ -184,7 +191,7 @@
     }
     if (!lead.last_contacted && (daysSince(lead.created_at) ?? 0) > 7) {
       return {
-        tone: 'ember',
+        tone: 'accent',
         label: 'Never contacted',
         text: `Created ${relativeDays(lead.created_at)} and still never contacted. Reach out, or recycle it.`,
         action: null
@@ -216,17 +223,18 @@
     <span>{lead.company_name || 'No company'}</span>
   {/snippet}
   {#snippet sub()}
-    {lead.job_title || 'No title recorded'} ·
-    {lead.last_contacted
-      ? `last contacted ${relativeDays(lead.last_contacted)}`
-      : 'never contacted'}
+    {lead.job_title || 'No title recorded'}
   {/snippet}
   {#snippet actions()}
     {#if lead.email}
-      <a class="v2-btn" href="mailto:{lead.email}"><Mail />Email</a>
+      <a class="v2-btn" href="mailto:{lead.email}">
+        <Mail /><span class="v2-word-wide">Email</span>
+      </a>
     {/if}
     {#if lead.phone}
-      <a class="v2-btn" href="tel:{lead.phone}" onclick={() => startLog('call')}><Phone />Call</a>
+      <a class="v2-btn" href="tel:{lead.phone}" onclick={() => startLog('call')}>
+        <Phone /><span class="v2-word-wide">Call</span>
+      </a>
     {/if}
     {#if whatsapp}
       <a
@@ -234,8 +242,10 @@
         href={whatsapp}
         target="_blank"
         rel="external noreferrer noopener"
-        onclick={() => startLog('whatsapp')}><MessageCircle />WhatsApp</a
+        onclick={() => startLog('whatsapp')}
       >
+        <MessageCircle /><span class="v2-word-wide">WhatsApp</span>
+      </a>
     {/if}
     <a class="v2-btn" href={resolve(`leads/${lead.id}/edit`)}><Pencil />Edit</a>
     {#if data.canDelete}
@@ -244,17 +254,39 @@
       <ConfirmAction
         action="?/delete"
         label="Delete"
-        confirmLabel="Delete for good"
-        explain="Deletes {fullName} permanently. This cannot be undone."
+        confirmLabel="Delete"
+        explain="Moves {fullName} to the recycle bin for 30 days."
       />
     {/if}
   {/snippet}
 </PageHeader>
+<RecordButtons object="lead" record={lead} />
 
-<div style="display:flex;flex:1;min-height:0;overflow:hidden">
+<div class="v2-with-rail">
   <div class="v2-main">
     <div class="v2-scroll">
-      <div class="v2-pad" style="padding-top:16px;padding-bottom:32px">
+      <div class="v2-pad" style="padding-top:12px;padding-bottom:32px">
+        <div class="v2-stats" style="margin-bottom:12px">
+          <StatCard
+            label="Est. value"
+            value={lead.opportunity_amount
+              ? money(lead.opportunity_amount, lead.currency)
+              : 'Not set'}
+          />
+          <StatCard
+            label="Status"
+            value={LEAD_STATUS_LABEL[lead.status]}
+            detail={data.stage?.name ?? null}
+          />
+          {#if lead.score !== null}
+            <StatCard label="Score" value={String(lead.score)} />
+          {/if}
+          <StatCard
+            label={waited ? 'Waiting for a reply' : 'Last contacted'}
+            value={waited || (lead.last_contacted ? relativeDays(lead.last_contacted) : 'Never')}
+            tone={waited || !lead.last_contacted ? 'rust' : 'ink'}
+          />
+        </div>
         {#if headline}
           <div style="margin-bottom:18px">
             <NextAction
@@ -277,10 +309,10 @@
           duplicates={duplicates.duplicates}
         />
 
-        <div class="v2-card" style="padding:15px 16px">
+        <div class="v2-card" style="padding:9px 14px">
           {#if isConverted}
             <div class="v2-label" style="margin-bottom:8px">Already converted</div>
-            <p class="v2-sub" style="margin:0;font-size:12.5px;line-height:1.55">
+            <p class="v2-sub" style="margin:0;font-size:var(--v2-text-sm);line-height:1.55">
               {#if dealsOn}
                 The account, contact and deal this lead became carry the work now. Converting again
                 would build a second deal against the same account, and the API refuses it.
@@ -291,14 +323,14 @@
           {:else}
             <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
               <div style="flex:1;min-width:210px">
-                <div class="v2-label" style="margin-bottom:6px">Convert</div>
-                <p class="v2-sub" style="margin:0;font-size:12.5px;line-height:1.55">
+                <div class="v2-label" style="margin-bottom:1px">Convert</div>
+                <p class="v2-sub" style="margin:0;font-size:var(--v2-text-sm);line-height:1.55">
                   {#if dealsOn}
                     Creates an <b style="color:var(--v2-ink)">account</b>, a
                     <b style="color:var(--v2-ink)">contact</b> and one
                     <b style="color:var(--v2-ink)">deal</b>{lead.opportunity_amount
                       ? ` worth ${money(lead.opportunity_amount, lead.currency)}`
-                      : ''}. The lead stays linked, and there is no endpoint that undoes it.
+                      : ''}. The lead stays linked. This cannot be undone.
                   {:else}
                     Creates an <b style="color:var(--v2-ink)">account</b> and a
                     <b style="color:var(--v2-ink)">contact</b>. The lead stays linked, and there is
@@ -327,7 +359,7 @@
                   Convert lead
                 </button>
                 {#if !lead.email}
-                  <p class="v2-sub" style="margin:4px 0 0;font-size:11.5px">
+                  <p class="v2-sub" style="margin:4px 0 0;font-size:var(--v2-text-xs)">
                     Add an email address first. The contact record is created from it.
                   </p>
                 {/if}
@@ -337,9 +369,9 @@
         </div>
 
         {#if form?.converted}
-          <div class="v2-card" role="status" style="margin-top:12px;padding:15px 16px">
+          <div class="v2-card" role="status" style="margin-top:10px;padding:10px 14px">
             <div class="v2-label" style="margin-bottom:6px">Converted</div>
-            <p class="v2-sub" style="margin:0 0 8px;font-size:12.5px;line-height:1.55">
+            <p class="v2-sub" style="margin:0 0 8px;font-size:var(--v2-text-sm);line-height:1.55">
               {dealsOn
                 ? 'The account, contact and deal are ready.'
                 : 'The account and contact are ready.'}
@@ -358,12 +390,20 @@
           <p class="note-err" style="margin-top:10px">{form.error}</p>
         {/if}
 
-        {#if lead.description}
-          <div class="v2-label" style="margin:22px 0 10px">About</div>
-          <div class="v2-card about">{lead.description}</div>
+        {#if isOn(data.modules, 'tasks')}
+          <div style="margin-top:14px">
+            <NextSteps
+              tasks={data.tasks}
+              timeZone={data.org.timezone}
+              error={form?.steps?.error ?? null}
+            />
+          </div>
         {/if}
 
-        <CustomFieldsCard fields={customFields} />
+        {#if lead.description}
+          <div class="v2-label" style="margin:16px 0 6px">About</div>
+          <div class="v2-card about">{lead.description}</div>
+        {/if}
 
         <RelatedRecords {related} error={form?.related?.error} />
 
@@ -375,18 +415,20 @@
               {#if kinds.includes('interaction')}
                 <button
                   aria-pressed={filter === 'interaction'}
-                  onclick={() => (filter = 'interaction')}>Conversations</button
+                  onclick={() => (filter = 'interaction')}
                 >
+                  Conversations
+                </button>
               {/if}
               {#if kinds.includes('note')}
-                <button aria-pressed={filter === 'note'} onclick={() => (filter = 'note')}
-                  >Notes</button
-                >
+                <button aria-pressed={filter === 'note'} onclick={() => (filter = 'note')}>
+                  Notes
+                </button>
               {/if}
               {#if kinds.includes('file')}
-                <button aria-pressed={filter === 'file'} onclick={() => (filter = 'file')}
-                  >Files</button
-                >
+                <button aria-pressed={filter === 'file'} onclick={() => (filter = 'file')}>
+                  Files
+                </button>
               {/if}
             </div>
           {/if}
@@ -395,12 +437,12 @@
         <div class="composer" bind:this={composerEl}>
           {#if logLive}
             <div class="seg composer-switch" role="group" aria-label="Add to the timeline">
-              <button aria-pressed={composer === 'note'} onclick={() => (composer = 'note')}
-                >Note</button
-              >
-              <button aria-pressed={composer === 'log'} onclick={() => (composer = 'log')}
-                >Log activity</button
-              >
+              <button aria-pressed={composer === 'note'} onclick={() => (composer = 'note')}>
+                Note
+              </button>
+              <button aria-pressed={composer === 'log'} onclick={() => (composer = 'log')}>
+                Log activity
+              </button>
             </div>
           {/if}
           {#if composer === 'log' && logLive}
@@ -439,7 +481,7 @@
                 bind:value={note}
                 class="note-input"
                 placeholder={logLive ? 'Write a note…' : 'Log a call, a reply, what they said…'}
-              ></textarea>
+                aria-label="Note"></textarea>
               <div class="note-actions">
                 <button
                   class="v2-btn v2-btn-primary"
@@ -519,27 +561,28 @@
                     <div class="tl-text" class:note={e.type === 'note'}>{e.body}</div>
                   {/if}
                   <div class="tl-meta">{metaFor(e)}</div>
-                  {#if e.type === 'interaction' && e.canDelete}
-                    <div class="tl-act">
-                      <ConfirmAction
-                        action="?/deleteActivity"
-                        hidden={{ interaction: e.interaction }}
-                        label="Delete"
-                        confirmLabel="Delete for good"
-                        explain="Removes it from every timeline it is on."
-                      />
-                    </div>
-                  {/if}
                 </div>
+                {#if e.type === 'interaction' && e.canDelete}
+                  <div class="tl-act">
+                    <ConfirmAction
+                      action="?/deleteActivity"
+                      hidden={{ interaction: e.interaction }}
+                      label="Delete"
+                      confirmLabel="Delete for good"
+                      explain="Removes it from every timeline it is on."
+                    />
+                  </div>
+                {/if}
               </div>
             {/if}
           {/each}
           {#if data.interactions.more}
-            <p class="v2-sub" style="font-size:12px">
+            <p class="v2-sub" style="font-size:var(--v2-text-sm)">
               Showing the latest calls and messages; {data.interactions.more} older ones are not shown.
             </p>
           {/if}
         </div>
+        <RecordHistory object="lead" record={lead} />
       </div>
     </div>
   </div>
@@ -550,30 +593,42 @@
     <div class="v2-label v2-rail-head">Reach</div>
     <dl class="v2-kv">
       <dt>Email</dt>
-      <dd style="font-size:12px">
-        {#if lead.email}<a href="mailto:{lead.email}" style="color:inherit">{lead.email}</a>{:else},
-        {/if}
+      <dd style="font-size:var(--v2-text-sm)">
+        {#if lead.email}<a href="mailto:{lead.email}" style="color:inherit">
+            {lead.email}
+          </a>{:else}Not recorded{/if}
       </dd>
       <dt>Phone</dt>
-      <dd class="v2-num" style="font-size:12px">
-        {#if lead.phone}<a href="tel:{lead.phone}" style="color:inherit">{lead.phone}</a>{:else},
-        {/if}
+      <dd class="v2-num" style="font-size:var(--v2-text-sm)">
+        {#if lead.phone}<a href="tel:{lead.phone}" style="color:inherit">{lead.phone}</a>{:else}Not
+          recorded{/if}
       </dd>
       <dt>Website</dt>
-      <dd style="font-size:12px">
+      <dd style="font-size:var(--v2-text-sm)">
         {#if lead.website && webHref(lead.website)}<a
             href={webHref(lead.website)}
             target="_blank"
             rel="external noreferrer noopener"
-            style="color:inherit">{lead.website}</a
-          >{:else}{lead.website || '—'}{/if}
+            style="color:inherit"
+          >
+            {lead.website}
+          </a>{:else}{lead.website || '—'}{/if}
       </dd>
     </dl>
 
     <div class="v2-label v2-rail-head">Lead</div>
     <dl class="v2-kv">
-      <dt>Status</dt>
-      <dd><Pill tone={LEAD_STATUS_TONE[lead.status]}>{LEAD_STATUS_LABEL[lead.status]}</Pill></dd>
+      {#if lead.score !== null}
+        <dt>Score</dt>
+        <dd>
+          <span class="v2-num">{lead.score}</span>
+          {#each data.scoreRules as rule, i (i)}
+            <div class="v2-sub" style="overflow-wrap:anywhere">
+              {rule.name} <span class="v2-num">{pointsText(rule.points)}</span>
+            </div>
+          {/each}
+        </dd>
+      {/if}
       <dt>Stage</dt>
       <dd>
         {#if data.stage}
@@ -581,8 +636,10 @@
             href={resolve(
               asInternalPath(`/leads/board?pipeline=${encodeURIComponent(data.stage.pipeline.id)}`)
             )}
-            style="color:inherit">{data.stage.name}</a
+            style="color:inherit"
           >
+            {data.stage.name}
+          </a>
           <span class="v2-sub">in {data.stage.pipeline.name}</span>
         {:else}—{/if}
       </dd>
@@ -596,24 +653,29 @@
       {/if}
       {#if lead.source_ref}
         <dt>Reference</dt>
-        <dd class="v2-num" style="font-size:12px;overflow-wrap:anywhere">{lead.source_ref}</dd>
+        <dd class="v2-num" style="font-size:var(--v2-text-sm);overflow-wrap:anywhere">
+          {lead.source_ref}
+        </dd>
       {/if}
+      {#each campaignRows(lead.campaign_tags) as tag (tag.key)}
+        <dt>{tag.label}</dt>
+        <dd style="overflow-wrap:anywhere">{tag.value}</dd>
+      {/each}
+      <dt>Marketing</dt>
+      <dd>
+        {CONSENT_LABELS[lead.marketing_consent] ?? lead.marketing_consent}
+        {#if consentProof(lead)}
+          <div class="v2-sub" style="overflow-wrap:anywhere">{consentProof(lead)}</div>
+        {/if}
+      </dd>
       <dt>Industry</dt>
       <dd>{industryLabel(lead.industry) || '—'}</dd>
-      <dt>Est. value</dt>
-      <dd class="v2-num">
-        {lead.opportunity_amount ? money(lead.opportunity_amount, lead.currency) : '—'}
-      </dd>
     </dl>
+
+    <CustomFieldsCard fields={customFields} rail />
 
     <div class="v2-label v2-rail-head">Timeline</div>
     <dl class="v2-kv">
-      <dt>Last contacted</dt>
-      <dd>{lead.last_contacted ? relativeDays(lead.last_contacted) : 'Never'}</dd>
-      {#if waited}
-        <dt>Waiting</dt>
-        <dd class="waiting">{waited}</dd>
-      {/if}
       {#if lead.first_response_at}
         <dt>First reply</dt>
         <dd>
@@ -627,13 +689,14 @@
       <dt>Created</dt>
       <dd>{relativeDays(lead.created_at)}</dd>
     </dl>
+    {#if data.isAdmin}<PersonalDataExport object="lead" id={lead.id} />{/if}
   </aside>
 </div>
 
 <style>
   .about {
-    padding: 14px 16px;
-    font-size: 13px;
+    padding: 9px 14px;
+    font-size: var(--v2-text-md);
     line-height: 1.6;
     white-space: pre-wrap;
   }
@@ -644,16 +707,16 @@
     width: 100%;
     padding: 9px 11px;
     font: inherit;
-    font-size: 13px;
+    font-size: var(--v2-text-md);
     color: var(--v2-ink);
     background: var(--v2-card);
-    border: 1px solid var(--v2-line);
-    border-radius: 8px;
+    border: 1px solid var(--v2-control);
+    border-radius: 6px;
     resize: vertical;
     line-height: 1.5;
   }
   .note-input:focus {
-    outline: 2px solid var(--v2-ember);
+    outline: 2px solid var(--v2-accent);
     outline-offset: -1px;
   }
   .note-actions {
@@ -662,6 +725,20 @@
     gap: 8px;
     margin-top: 8px;
     flex-wrap: wrap;
+  }
+  /* Beside the box while there is width for it, so writing costs one row. */
+  @media (min-width: 1000px) {
+    .note-form {
+      display: flex;
+      align-items: flex-end;
+      gap: 8px;
+    }
+    .note-form .note-input {
+      flex: 1;
+    }
+    .note-form .note-actions {
+      margin-top: 0;
+    }
   }
   /* The attach control is a label wrapping a hidden input, so the whole chip is
      the click target. */
@@ -683,7 +760,7 @@
   }
   .note-err {
     color: var(--v2-rust);
-    font-size: 12px;
+    font-size: var(--v2-text-sm);
   }
 
   /* ── activity ─────────────────────────────────────────────────────────── */
@@ -692,19 +769,19 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    margin: 22px 0 12px;
+    margin: 16px 0 8px;
   }
   .seg {
     display: flex;
     border: 1px solid var(--v2-line);
-    border-radius: 7px;
+    border-radius: 6px;
     overflow: hidden;
     flex: none;
   }
   .seg button {
     padding: 4px 11px;
     font: inherit;
-    font-size: 11.8px;
+    font-size: var(--v2-text-sm);
     color: var(--v2-slate);
     background: var(--v2-card);
     border: 0;
@@ -722,7 +799,7 @@
     flex-wrap: wrap;
   }
   .composer {
-    margin-bottom: 22px;
+    margin-bottom: 14px;
   }
   .composer .note-form {
     margin-bottom: 0;
@@ -732,7 +809,7 @@
     margin-bottom: 8px;
   }
   .tl-detail {
-    font-size: 12.5px;
+    font-size: var(--v2-text-sm);
     line-height: 1.5;
     color: var(--v2-ink);
     white-space: pre-wrap;
@@ -740,13 +817,9 @@
     margin-top: 2px;
   }
   .tl-act {
-    margin-top: 4px;
+    margin-left: auto;
   }
-  .waiting {
-    color: var(--v2-rust);
-    font-weight: 600;
-  }
-  @media (max-width: 767px) {
+  @media (max-width: 768px) {
     .seg button {
       min-height: 40px;
       padding: 6px 12px;
@@ -754,7 +827,7 @@
   }
 
   .tl-day {
-    font-size: 11px;
+    font-size: var(--v2-text-xs);
     font-weight: 650;
     letter-spacing: 0.02em;
     color: var(--v2-slate);
@@ -767,7 +840,7 @@
     display: flex;
     gap: 11px;
     align-items: flex-start;
-    padding-bottom: 15px;
+    padding-bottom: 10px;
   }
   /* A small icon chip instead of a bare dot: the kind of event is legible at a
      glance, which is the whole point of a mixed feed. */
@@ -793,13 +866,13 @@
     padding-top: 3px;
   }
   .tl-text {
-    font-size: 13px;
+    font-size: var(--v2-text-md);
     line-height: 1.5;
     color: var(--v2-ink);
   }
   .tl-file {
     display: inline-flex;
-    font-size: 13px;
+    font-size: var(--v2-text-md);
     font-weight: 550;
     color: var(--v2-ink);
     text-decoration: none;
@@ -809,7 +882,7 @@
     text-decoration: underline;
   }
   .tl-meta {
-    font-size: 11.5px;
+    font-size: var(--v2-text-xs);
     color: var(--v2-slate);
     margin-top: 2px;
     overflow-wrap: anywhere;

@@ -13,9 +13,11 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from cases.access import visible_cases_qs
+from common import recycle_bin
 from common.custom_fields import custom_field_filter
 from common.custom_fields import validate_payload as validate_custom_fields_payload
 from common.lookups import get_on_visible_record_or_404
+from common.marketing_consent import with_consent
 from common.models import (
     Attachments,
     Comment,
@@ -72,7 +74,7 @@ def contact_list_queryset(profile, params):
     # `-id` is a random UUID, so "the list" was in no order at all -- a page
     # that says "most recent first" was shuffling people. The model's own
     # Meta.ordering is `-created_at`; this now agrees.
-    queryset = access.visible_contacts_qs(profile).order_by("-created_at")
+    queryset = access.visible_contacts_qs(profile).order_by("-created_at", "-id")
     if params.get("name"):
         name = params.get("name")
         queryset = queryset.filter(
@@ -96,6 +98,7 @@ def contact_list_queryset(profile, params):
     tags = uuid_list_param(params, "tags")
     if tags:
         queryset = queryset.filter(tags__id__in=tags)
+    queryset = with_consent(queryset, params)
     if params.get("search"):
         search = params.get("search")
         queryset = queryset.filter(
@@ -150,12 +153,7 @@ class ContactsListView(APIView, CappedLimitOffsetPagination):
             queryset.distinct(), self.request, view=self
         )
         contacts = ContactSerializer(results_contact, many=True).data
-        if results_contact:
-            offset = queryset.filter(id__gte=results_contact[-1].id).count()
-            if offset == queryset.count():
-                offset = None
-        else:
-            offset = 0
+        offset = self.next_offset(results_contact)
         context["per_page"] = 10
         page_number = int(self.offset / 10) + 1
         context["page_number"] = page_number
@@ -666,12 +664,12 @@ class ContactDetailView(APIView):
             content_type=contact_content_type,
             object_id=contact_obj.id,
             org=request.profile.org,
-        ).order_by("-id")
+        ).order_by("-created_at", "-id")
         attachments = Attachments.objects.filter(
             content_type=contact_content_type,
             object_id=contact_obj.id,
             org=request.profile.org,
-        ).order_by("-id")
+        ).order_by("-created_at", "-id")
         context.update(
             {
                 "comments": CommentSerializer(comments, many=True).data,
@@ -751,7 +749,7 @@ class ContactDetailView(APIView):
                 },
                 status=status.HTTP_403_FORBIDDEN,
             )
-        self.object.delete()
+        recycle_bin.delete(self.object)
         return Response(
             {"error": False, "message": "Contact Deleted Successfully."},
             status=status.HTTP_200_OK,
@@ -827,12 +825,12 @@ class ContactDetailView(APIView):
             content_type=contact_content_type,
             object_id=self.contact_obj.id,
             org=self.request.profile.org,
-        ).order_by("-id")
+        ).order_by("-created_at", "-id")
         attachments = Attachments.objects.filter(
             content_type=contact_content_type,
             object_id=self.contact_obj.id,
             org=self.request.profile.org,
-        ).order_by("-id")
+        ).order_by("-created_at", "-id")
         context.update(
             {
                 "contact_obj": ContactSerializer(self.contact_obj).data,

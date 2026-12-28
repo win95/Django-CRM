@@ -54,6 +54,10 @@
   );
 </script>
 
+<svelte:head>
+  <title>{shape.title} · BottleCRM</title>
+</svelte:head>
+
 <div class="v2-scroll">
   <EmptyState title={shape.title} body={shape.body}>
     {#snippet icon()}
@@ -70,7 +74,7 @@
     {/snippet}
   </EmptyState>
 
-  <p class="v2-sub" style="text-align:center;font-size:11.5px">
+  <p class="v2-sub" style="text-align:center;font-size:var(--v2-text-xs)">
     <span class="v2-num">{status}</span>
     · {page.url.pathname}
   </p>

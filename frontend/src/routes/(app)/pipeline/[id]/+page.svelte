@@ -1,11 +1,15 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
-  import { enhance } from '$app/forms';
+  import { enhance } from '#lib/enhance.js';
+  import RecordHistory from '#lib/v2/components/RecordHistory.svelte';
+  import NextSteps from '#lib/v2/components/NextSteps.svelte';
+  import StagePath from '#lib/v2/components/StagePath.svelte';
+  import StatCard from '#lib/v2/components/StatCard.svelte';
   import PageHeader from '#lib/v2/components/PageHeader.svelte';
+  import RecordButtons from '#lib/v2/components/RecordButtons.svelte';
   import ConfirmAction from '#lib/v2/components/ConfirmAction.svelte';
   import Timeline from '#lib/v2/components/Timeline.svelte';
   import LogActivity from '#lib/v2/components/LogActivity.svelte';
-  import Pill from '#lib/v2/components/Pill.svelte';
   import Avatar from '#lib/v2/components/Avatar.svelte';
   import CustomFieldsCard from '#lib/v2/components/CustomFieldsCard.svelte';
   import RelatedRecords from '#lib/v2/components/RelatedRecords.svelte';
@@ -13,10 +17,13 @@
   import FileList from '#lib/v2/components/FileList.svelte';
   import { relatedView } from '#lib/v2/custom-objects.js';
   import { isOn } from '#lib/v2/modules.js';
-  import { money, longDate } from '#lib/v2/format.js';
-  import { AGING_TONE, AGING_LABEL, OPPORTUNITY_TYPE_LABEL } from '#lib/v2/enums.js';
+  import { money, longDate, plural, relativeDays, shortDate } from '#lib/v2/format.js';
+  import { AGING_LABEL, OPPORTUNITY_TYPE_LABEL } from '#lib/v2/enums.js';
   import { sourceLabel } from '#lib/v2/lead-sources.js';
-  import { Check, ChevronRight } from '@lucide/svelte';
+  import { campaignRows } from '#lib/v2/campaigns.js';
+  import { daysPast, dueText } from '#lib/v2/lanes.js';
+  import { todayIn } from '#lib/v2/dates.js';
+  import { ChevronRight } from '@lucide/svelte';
   import type { PageProps } from './$types';
 
   let { data, form }: PageProps = $props();
@@ -31,10 +38,9 @@
   let logKind = $state('call');
 
   let { deal, activity, lineItems, contacts } = $derived(data);
-  /* The deal's own pipeline's open stages: the path a deal walks. Won and
-     lost are not on it; they end it. */
-  let openStages = $derived((data.pipeline?.stages ?? []).filter((s) => s.kind === 'open'));
-  let stageIndex = $derived(openStages.findIndex((s) => s.code === deal.stage));
+  let isOpen = $derived(deal.stage_kind === 'open');
+  let today = $derived(todayIn(data.org.timezone));
+  let closeLate = $derived(isOpen && (daysPast(deal.closed_on, today) ?? 0) > 0);
 
   /**
    * The discount is per line item: `OpportunityLineItem.save()` computes
@@ -59,14 +65,11 @@
     <a href={resolve(`accounts/${deal.account.id}`)}>{deal.account.name}</a>
   {/snippet}
   {#snippet actions()}
-    <!-- "Move stage" was a second button that did nothing. Stage is edited on
-         the form below, where the page can show what moving it costs, the
-         aging clock resets, instead of moving it in one anonymous click. -->
     <a class="v2-btn" href={resolve(`pipeline/${deal.id}/edit`)}>Edit</a>
     {#if isOn(data.modules, 'invoices')}
-      <a class="v2-btn" href="{resolve('invoices/estimates/new')}?opportunity={deal.id}"
-        >Create estimate</a
-      >
+      <a class="v2-btn" href="{resolve('invoices/estimates/new')}?opportunity={deal.id}">
+        Create estimate
+      </a>
     {/if}
     {#if deal.stage_kind === 'won' && isOn(data.modules, 'projects')}
       <!-- Opens the new-project form filled from this deal; nothing is
@@ -97,12 +100,13 @@
       <ConfirmAction
         action="?/delete"
         label="Delete"
-        confirmLabel="Delete for good"
-        explain="Deletes {deal.name} permanently. This cannot be undone."
+        confirmLabel="Delete"
+        explain="Moves {deal.name} to the recycle bin for 30 days."
       />
     {/if}
   {/snippet}
 </PageHeader>
+<RecordButtons object="deal" record={deal} />
 
 {#if form?.error}
   <div class="v2-pad" style="padding-top:12px;flex:none">
@@ -110,46 +114,51 @@
   </div>
 {/if}
 
-<div style="display:flex;flex:1;min-height:0;overflow:hidden">
+<div class="v2-with-rail">
   <div class="v2-main">
-    <!-- Stage stepper. Closed stages are not on the path; they end it. -->
-    <div
-      class="v2-pad"
-      style="padding-top:14px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;flex:none"
-    >
-      {#each openStages as stage, i (stage.code)}
-        {#if i > 0}<ChevronRight size={12} style="color:var(--v2-slate)" />{/if}
-        <span
-          class="v2-pill"
-          style={i <= stageIndex
-            ? 'color:var(--v2-ink);background:color-mix(in srgb, var(--v2-ink) 9%, transparent)'
-            : 'color:var(--v2-slate);background:var(--v2-line-soft)'}
-        >
-          {#if i < stageIndex}<Check size={11} />{/if}
-          {stage.label}
-        </span>
-      {/each}
-      <span style="margin-left:auto">
-        <Pill tone={AGING_TONE[deal.aging_status]} dot>
-          {`${AGING_LABEL[deal.aging_status]} · ${deal.days_in_current_stage} days in ${deal.stage_label}`}
-        </Pill>
-      </span>
+    <div class="v2-pad" style="padding-top:12px;flex:none">
+      {#if data.pipeline}
+        <StagePath
+          stages={data.pipeline.stages}
+          current={deal.stage}
+          {today}
+          error={form?.stageError ?? null}
+        />
+      {/if}
+      <div class="v2-stats" style="margin:12px 0 0">
+        <StatCard
+          label="Value"
+          value={money(deal.amount, deal.currency)}
+          detail={isOpen ? `${deal.probability}% likely` : null}
+        />
+        <StatCard
+          label={isOpen ? 'Expected close' : 'Closed'}
+          value={deal.closed_on ? shortDate(deal.closed_on) : 'Not set'}
+          tone={closeLate ? 'rust' : 'ink'}
+          detail={isOpen && deal.closed_on ? dueText(deal.closed_on, today) : null}
+        />
+        <StatCard
+          label="Time in stage"
+          value={`${deal.days_in_current_stage} ${plural(deal.days_in_current_stage, 'day', 'days')}`}
+          tone={isOpen && deal.aging_status === 'red' ? 'rust' : 'ink'}
+          detail={isOpen ? AGING_LABEL[deal.aging_status] : null}
+        />
+        <StatCard
+          label="Last activity"
+          value={activity[0]?.at ? relativeDays(activity[0].at) : 'None yet'}
+        />
+      </div>
     </div>
 
     <div class="v2-scroll">
       <div class="v2-pad" style="padding-top:14px;padding-bottom:32px">
-        <!--
-          The "next action" card that used to sit here was a fixture string.
-          Opportunity has no such field and nothing derives one, so there is
-          nothing to render. A suggestion the system invented is worse than no
-          suggestion, because people act on it.
-        -->
-        {#if data.customFields?.length}
-          <div style="margin-bottom:22px">
-            <CustomFieldsCard fields={data.customFields} flush />
-          </div>
+        {#if isOn(data.modules, 'tasks')}
+          <NextSteps
+            tasks={data.tasks}
+            timeZone={data.org.timezone}
+            error={form?.steps?.error ?? null}
+          />
         {/if}
-
         <div class="act-head">
           <div class="v2-label">Activity</div>
           {#if data.interactions.live && !logging}
@@ -182,13 +191,13 @@
         {/if}
         <Timeline events={activity} />
         {#if data.interactions.more}
-          <p class="v2-sub" style="font-size:12px">
+          <p class="v2-sub" style="font-size:var(--v2-text-sm)">
             Showing the latest calls and messages; {data.interactions.more} older ones are not shown.
           </p>
         {/if}
 
         {#if lineItems.length}
-          <div class="v2-label" style="margin:22px 0 10px">Line items</div>
+          <div class="v2-label" style="margin:16px 0 6px">Line items</div>
           <div class="v2-card" style="overflow:hidden">
             <table class="v2-table">
               <thead>
@@ -217,7 +226,7 @@
               </tbody>
             </table>
             <div
-              style="display:flex;justify-content:flex-end;gap:24px;padding:11px 14px;border-top:1px solid var(--v2-line);font-size:13px"
+              style="display:flex;justify-content:flex-end;gap:24px;padding:11px 14px;border-top:1px solid var(--v2-line);font-size:var(--v2-text-md)"
             >
               {#if discount > 0}
                 <span class="v2-muted">Subtotal</span>
@@ -226,19 +235,21 @@
                 <span class="v2-num v2-muted">−{money(discount, deal.currency)}</span>
               {/if}
               <span style="font-weight:650">Total</span>
-              <span class="v2-num" style="font-weight:650">{money(deal.amount, deal.currency)}</span
-              >
+              <span class="v2-num" style="font-weight:650">
+                {money(deal.amount, deal.currency)}
+              </span>
             </div>
           </div>
         {/if}
 
-        <div class="v2-label" style="margin:22px 0 10px">Files</div>
+        <div class="v2-label" style="margin:16px 0 6px">Files</div>
         <FileList
           files={data.files}
           empty="No files on this deal yet. Attach one with a comment above."
         />
 
         <RelatedRecords {related} error={form?.related?.error} />
+        <RecordHistory object="deal" record={deal} />
       </div>
     </div>
   </div>
@@ -250,29 +261,21 @@
         <dt>Pipeline</dt>
         <dd>{data.pipeline.name}</dd>
       {/if}
-      <dt>Stage</dt>
-      <dd>{deal.stage_label}</dd>
-      <dt>Value</dt>
-      <dd class="v2-num">{money(deal.amount, deal.currency)}</dd>
-      <dt>Probability</dt>
-      <dd class="v2-num">{deal.probability}%</dd>
-      <dt>Expected close</dt>
-      <dd>{longDate(deal.closed_on)}</dd>
       <dt>Type</dt>
       <dd>{OPPORTUNITY_TYPE_LABEL[deal.opportunity_type]}</dd>
       <dt>Source</dt>
       <dd>{sourceLabel(data.sources, deal.lead_source) || 'Not recorded'}</dd>
+      {#each campaignRows(deal.campaign_tags) as tag (tag.key)}
+        <dt>{tag.label}</dt>
+        <dd style="overflow-wrap:anywhere">{tag.value}</dd>
+      {/each}
       <dt>Owner</dt>
       <dd>{deal.assigned_to || 'Unassigned'}</dd>
-      <!--
-        "Last activity" used to be here, reading a `last_activity_at` the model
-        does not have. Aging is measured from the last stage change, a
-        narrower claim, and the one the board is actually coloured by, so that
-        is what this row says now.
-      -->
       <dt>Stage since</dt>
       <dd>{longDate(deal.stage_changed_at)}</dd>
     </dl>
+
+    <CustomFieldsCard fields={data.customFields} rail />
 
     <div class="v2-label v2-rail-head">People</div>
     {#each contacts as c (c.id)}
@@ -285,16 +288,19 @@
       >
         <Avatar name="{c.first_name} {c.last_name}" size={27} />
         <div style="min-width:0">
-          <div style="font-size:12.5px;font-weight:550">{c.first_name} {c.last_name}</div>
+          <div style="font-size:var(--v2-text-sm);font-weight:550">
+            {c.first_name}
+            {c.last_name}
+          </div>
           <!-- `relationship` (Champion, Blocker) was a fixture field. Contact
                has `title` and `department`, so the line says those. -->
-          <div class="v2-sub" style="font-size:11px">
+          <div class="v2-sub" style="font-size:var(--v2-text-xs)">
             {[c.title, c.department].filter(Boolean).join(' · ') || 'No title recorded'}
           </div>
         </div>
       </a>
     {:else}
-      <p class="v2-sub" style="font-size:12px">
+      <p class="v2-sub" style="font-size:var(--v2-text-sm)">
         Nobody is linked to this deal yet. Add the person who signs it.
       </p>
     {/each}
@@ -319,10 +325,10 @@
   .deal-error {
     margin: 0;
     padding: 9px 12px;
-    font-size: 12.5px;
+    font-size: var(--v2-text-sm);
     color: var(--v2-clay);
     background: color-mix(in srgb, var(--v2-clay) 8%, transparent);
     border: 1px solid color-mix(in srgb, var(--v2-clay) 25%, transparent);
-    border-radius: 7px;
+    border-radius: 6px;
   }
 </style>

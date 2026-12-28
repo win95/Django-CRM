@@ -27,6 +27,8 @@ function data(more: Record<string, any> = {}): any {
     webFormTotals: { published: 1, submissions_30d: 2 },
     helpCenter: { help_center_enabled: false, help_center_slug: '' },
     automation: null,
+    validationRules: null,
+    scoringRules: null,
     customObjects: null,
     ...more
   };
@@ -218,5 +220,34 @@ describe('the connected apps row', () => {
     expect(titles(data({ is_organization_admin: false, customObjects: objects }))).not.toContain(
       'Connected apps'
     );
+  });
+
+  it('offers lead scoring to an admin while leads are on', () => {
+    const rules = [{ is_active: true, problem: null }];
+    expect(item(data({ scoringRules: rules }), 'Lead scoring')).toMatchObject({
+      href: '/settings/scoring-rules',
+      value: '1 active rule'
+    });
+    expect(titles(data({ scoringRules: false }))).not.toContain('Lead scoring');
+    expect(titles(data({ is_organization_admin: false }))).not.toContain('Lead scoring');
+    expect(titles(data({ modules: [row('leads', false)] }))).not.toContain('Lead scoring');
+  });
+
+  it('offers validation rules to an admin, with a count and a warning', () => {
+    const rules = [{ is_active: true, problem: null }, { is_active: false }];
+    expect(item(data({ validationRules: rules }), 'Validation rules')).toMatchObject({
+      href: '/settings/validation-rules',
+      value: '1 active rule',
+      warn: false
+    });
+    const broken = [{ is_active: true, problem: 'This field is not available.' }];
+    expect(item(data({ validationRules: broken }), 'Validation rules')?.warn).toBe(true);
+    expect(titles(data({ validationRules: false }))).not.toContain('Validation rules');
+    expect(titles(data({ is_organization_admin: false }))).not.toContain('Validation rules');
+  });
+
+  it('offers the recycle bin to everyone, since a member may restore their own', () => {
+    expect(titles(data())).toContain('Recycle bin');
+    expect(titles(data({ is_organization_admin: false }))).toContain('Recycle bin');
   });
 });

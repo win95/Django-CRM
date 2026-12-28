@@ -9,15 +9,18 @@
    * Pick the kind, then pick the record.
    */
   import RecordFieldInputs from '#lib/v2/components/RecordFieldInputs.svelte';
+  import RecordPicker from '#lib/v2/components/RecordPicker.svelte';
   import PageHeader from '#lib/v2/components/PageHeader.svelte';
-  import { enhance } from '$app/forms';
+  import { enhance } from '#lib/enhance.js';
+  import { beginSubmit } from '#lib/v2/submission.js';
   import { untrack } from 'svelte';
   import { ChevronRight } from '@lucide/svelte';
   import { isOn } from '#lib/v2/modules.js';
   import type { TaskValues } from '#lib/server/v2/tasks.js';
-  import type { PageProps } from './$types';
+  import type { PageProps, SubmitFunction } from './$types';
 
   let { data, form }: PageProps = $props();
+  const submission = $state({ busy: false });
 
   const KINDS = [
     { key: '', label: 'Nothing' },
@@ -32,6 +35,8 @@
   let values: Partial<TaskValues> = $derived(form?.values ?? data.prefill ?? {});
   let kind = $state(untrack(() => form?.values?.parent_kind ?? data.prefill?.parent_kind ?? ''));
   let options = $derived(kind ? (data.parents[kind] ?? []) : []);
+
+  const check: SubmitFunction = ({ cancel }) => beginSubmit(submission, cancel);
 </script>
 
 <PageHeader title="New task" record center width="62ch">
@@ -46,12 +51,14 @@
   <form
     method="POST"
     action="?/create"
-    use:enhance
+    use:enhance={check}
     class="v2-pad"
     style="padding-top:18px;padding-bottom:36px;max-width:62ch;margin-left:auto;margin-right:auto"
   >
     {#if form?.error}
-      <p style="color:var(--v2-rust);font-size:12.5px;margin:0 0 14px" role="alert">{form.error}</p>
+      <p style="color:var(--v2-rust);font-size:var(--v2-text-sm);margin:0 0 14px" role="alert">
+        {form.error}
+      </p>
     {/if}
 
     <label class="v2-field">
@@ -65,6 +72,11 @@
         placeholder="Send the security addendum to Northwind"
       />
     </label>
+
+    <div class="v2-field">
+      <span class="v2-label">Who it is about</span>
+      <RecordPicker name="contacts" target="contact" multiple label="people" />
+    </div>
 
     <div style="display:flex;gap:12px;flex-wrap:wrap">
       <label class="v2-field" style="flex:1;min-width:150px">
@@ -88,7 +100,7 @@
         <input class="v2-input" type="date" name="due_date" value={values.due_date ?? ''} />
       </label>
     </div>
-    <p class="v2-sub" style="font-size:11.5px;margin:-6px 0 16px">
+    <p class="v2-sub" style="font-size:var(--v2-text-xs);margin:-6px 0 16px">
       A task with no due date never becomes overdue and never appears in "due this week". It is a
       real choice, not a blank you forgot.
     </p>
@@ -112,9 +124,9 @@
           {/each}
         </select>
         {#if options.length === 0}
-          <span class="v2-sub" style="font-size:11.5px"
-            >Nothing to pick. Either there are none, or that list did not load.</span
-          >
+          <span class="v2-sub" style="font-size:var(--v2-text-xs)">
+            Nothing to pick. Either there are none, or that list did not load.
+          </span>
         {/if}
       </label>
     {/if}
@@ -131,7 +143,7 @@
           <option value={person.id}>{person.name}</option>
         {/each}
       </select>
-      <span class="v2-sub" style="font-size:11.5px">
+      <span class="v2-sub" style="font-size:var(--v2-text-xs)">
         Optional, and more than one is allowed. Leave it empty and the task is yours to pick up.
       </span>
     </label>
@@ -155,7 +167,9 @@
     />
 
     <div style="display:flex;gap:9px;margin-top:6px">
-      <button class="v2-btn v2-btn-primary" type="submit">Create task</button>
+      <button class="v2-btn v2-btn-primary" type="submit" disabled={submission.busy}>
+        Create task
+      </button>
       <a class="v2-btn" href={resolve('tasks')}>Cancel</a>
     </div>
   </form>

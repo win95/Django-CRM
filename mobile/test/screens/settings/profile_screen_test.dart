@@ -1,3 +1,4 @@
+import 'package:bottle_crm/core/theme/theme.dart';
 import 'package:bottle_crm/data/models/auth_response.dart';
 import 'package:bottle_crm/data/models/profile.dart';
 import 'package:bottle_crm/data/models/access_token.dart';
@@ -41,7 +42,7 @@ void main() {
           // real it would reach the network from a widget test.
           myAccessTokensProvider.overrideWith(_FakeMyTokens.new),
         ],
-        child: MaterialApp.router(routerConfig: router),
+        child: MaterialApp.router(theme: AppTheme.light, routerConfig: router),
       ),
     );
     await tester.pumpAndSettle();
@@ -93,13 +94,19 @@ void main() {
   });
 
   group('the lead alert switches', () {
-    setUp(() => _FakeProfile.saves.clear());
+    setUp(() {
+      _FakeProfile.saves.clear();
+      _FakeProfile.phoneSaves.clear();
+    });
 
     testWidgets('are on by default and name what they do', (tester) async {
       await openProfile(tester);
       for (final label in [
         'Lead alerts by email',
-        'Lead alerts on the phone',
+        'Leads',
+        'Tasks',
+        'Tickets',
+        'Estimates',
       ]) {
         final row = find.widgetWithText(SwitchListTile, label);
         await tester.ensureVisible(row);
@@ -118,18 +125,54 @@ void main() {
       await tester.tap(row);
       await tester.pumpAndSettle();
 
-      expect(_FakeProfile.saves, [(email: false, push: null)]);
+      expect(_FakeProfile.saves, [(email: false, push: null, daily: null)]);
       expect(tester.widget<SwitchListTile>(row).value, isFalse);
+    });
+
+    testWidgets('the morning email can be turned off', (tester) async {
+      await openProfile(tester);
+      final row = find.widgetWithText(SwitchListTile, 'Morning email');
+      await tester.ensureVisible(row);
+      await tester.pumpAndSettle();
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+
+      expect(_FakeProfile.saves, [(email: null, push: null, daily: false)]);
+      expect(tester.widget<SwitchListTile>(row).value, isFalse);
+    });
+
+    testWidgets('each phone switch changes only itself', (tester) async {
+      await openProfile(tester);
+      for (final label in ['Tasks', 'Tickets', 'Estimates']) {
+        final row = find.widgetWithText(SwitchListTile, label);
+        await tester.ensureVisible(row);
+        await tester.pumpAndSettle();
+        await tester.tap(row);
+        await tester.pumpAndSettle();
+        expect(tester.widget<SwitchListTile>(row).value, isFalse);
+      }
+      expect(_FakeProfile.phoneSaves, [
+        (tasks: false, tickets: null, estimates: null),
+        (tasks: null, tickets: false, estimates: null),
+        (tasks: null, tickets: null, estimates: false),
+      ]);
+    });
+
+    testWidgets('an older server shows no morning email', (tester) async {
+      await openProfile(tester, bare: true);
+      expect(find.text('Lead alerts by email'), findsOneWidget);
+      expect(find.text('Morning email'), findsNothing);
+      expect(find.widgetWithText(SwitchListTile, 'Leads'), findsOneWidget);
+      for (final label in ['Tasks', 'Tickets', 'Estimates']) {
+        expect(find.widgetWithText(SwitchListTile, label), findsNothing);
+      }
     });
 
     testWidgets('a refused change is put back and said', (tester) async {
       _FakeProfile.accept = false;
       addTearDown(() => _FakeProfile.accept = true);
       await openProfile(tester);
-      final row = find.widgetWithText(
-        SwitchListTile,
-        'Lead alerts on the phone',
-      );
+      final row = find.widgetWithText(SwitchListTile, 'Leads');
       await tester.ensureVisible(row);
       await tester.pumpAndSettle();
       await tester.tap(row);
@@ -190,17 +233,33 @@ void main() {
 }
 
 class _FakeProfile extends ProfileNotifier {
-  static final saves = <({bool? email, bool? push})>[];
+  static final saves = <({bool? email, bool? push, bool? daily})>[];
+  static final phoneSaves = <({bool? tasks, bool? tickets, bool? estimates})>[];
   static var accept = true;
 
   /// A fake, so a widget test stays off the network; the real PATCH is covered
   /// in `profile_lead_alerts_test.dart`.
   @override
-  Future<bool> setLeadAlerts({bool? email, bool? push}) async {
-    saves.add((email: email, push: push));
+  Future<bool> setAlerts({
+    bool? email,
+    bool? push,
+    bool? daily,
+    bool? tasks,
+    bool? tickets,
+    bool? estimates,
+  }) async {
+    saves.add((email: email, push: push, daily: daily));
+    phoneSaves.add((tasks: tasks, tickets: tickets, estimates: estimates));
     if (!accept) return false;
     state = AsyncValue.data(
-      state.value!.copyWith(leadAlertsEmail: email, leadAlertsPush: push),
+      state.value!.copyWith(
+        leadAlertsEmail: email,
+        leadAlertsPush: push,
+        dailyEmail: daily,
+        taskAlertsPush: tasks,
+        ticketAlertsPush: tickets,
+        estimateAlertsPush: estimates,
+      ),
     );
     return true;
   }
@@ -216,6 +275,10 @@ class _FakeProfile extends ProfileNotifier {
     phone: '+1 555 0100',
     teams: const ['Support', 'Onboarding'],
     lastLogin: DateTime.utc(2026, 8, 6, 9, 30),
+    taskAlertsPush: true,
+    ticketAlertsPush: true,
+    estimateAlertsPush: true,
+    dailyEmail: true,
   );
 }
 

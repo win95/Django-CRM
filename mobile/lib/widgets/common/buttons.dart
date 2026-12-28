@@ -202,62 +202,15 @@ class GhostButton extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (icon != null) ...[Icon(icon, size: 18), const SizedBox(width: 6)],
-          Text(label, style: AppTypography.label.copyWith(color: buttonColor)),
+          Flexible(
+            child: Text(
+              label,
+              style: AppTypography.label.copyWith(color: buttonColor),
+            ),
+          ),
         ],
       ),
     );
-  }
-}
-
-/// Icon Button - Circular icon action
-class AppIconButton extends StatelessWidget {
-  final IconData icon;
-  final VoidCallback? onPressed;
-  final Color? color;
-  final Color? backgroundColor;
-  final double size;
-  final String? tooltip;
-
-  const AppIconButton({
-    super.key,
-    required this.icon,
-    this.onPressed,
-    this.color,
-    this.backgroundColor,
-    this.size = 44,
-    this.tooltip,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final button = Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        color: backgroundColor ?? Colors.transparent,
-        shape: BoxShape.circle,
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onPressed,
-          borderRadius: BorderRadius.circular(size / 2),
-          child: Center(
-            child: Icon(
-              icon,
-              size: size * 0.5,
-              color: color ?? AppColors.gray600,
-            ),
-          ),
-        ),
-      ),
-    );
-
-    if (tooltip != null) {
-      return Tooltip(message: tooltip!, child: button);
-    }
-
-    return button;
   }
 }
 

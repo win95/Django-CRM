@@ -14,7 +14,8 @@
    * from the JWT. The only place identity can safely come from.
    */
   import { tick, untrack } from 'svelte';
-  import { enhance } from '$app/forms';
+  import { enhance } from '#lib/enhance.js';
+  import { beginSubmit } from '#lib/v2/submission.js';
   import RecordFieldInputs from '#lib/v2/components/RecordFieldInputs.svelte';
   import PageHeader from '#lib/v2/components/PageHeader.svelte';
   import DuplicateNotice from '#lib/v2/components/DuplicateNotice.svelte';
@@ -44,6 +45,8 @@
 
   let touched = $state<Record<string, boolean>>({});
   let submitted = $state(false);
+
+  const submission = $state({ busy: false });
 
   let errors = $derived.by(() => {
     const e: Record<string, string> = {};
@@ -85,9 +88,7 @@
       first?.focus();
       return;
     }
-    return async ({ update }) => {
-      await update({ reset: false });
-    };
+    return beginSubmit(submission, cancel, { reset: false });
   };
 </script>
 
@@ -260,7 +261,9 @@
     />
 
     <div class="actions">
-      <button class="v2-btn v2-btn-primary" type="submit">Create account</button>
+      <button class="v2-btn v2-btn-primary" type="submit" disabled={submission.busy}>
+        Create account
+      </button>
       <a class="v2-btn" href={resolve('accounts')}>Cancel</a>
     </div>
   </form>
@@ -277,7 +280,6 @@
     align-items: center;
     gap: 9px;
     margin-top: 22px;
-    padding-bottom: 40px;
   }
   @media (max-width: 720px) {
     .pair {

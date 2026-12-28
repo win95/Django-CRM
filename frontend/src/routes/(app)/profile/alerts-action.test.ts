@@ -7,8 +7,11 @@ vi.mock('#lib/api-helpers.js', () => ({
 
 const { actions } = await import('./+page.server.js');
 
-function alertsEvent(fields: string[]) {
+const LEADS = ['lead_alerts_email', 'lead_alerts_push'];
+
+function alertsEvent(fields: string[], shown = LEADS) {
   const body = new FormData();
+  for (const name of shown) body.append('shown', name);
   for (const name of fields) body.set(name, 'on');
   return {
     request: new Request('http://test/profile?/alerts', { method: 'POST', body }),
@@ -39,6 +42,29 @@ describe('profile alerts action', () => {
       lead_alerts_email: false,
       lead_alerts_push: false
     });
+  });
+
+  it('sends only the switches the page showed', async () => {
+    apiRequest.mockResolvedValue({});
+    await actions.alerts(alertsEvent([], ['daily_email']));
+    expect(apiRequest.mock.calls[0][1].body).toEqual({ daily_email: false });
+  });
+
+  it('sends each phone switch on its own', async () => {
+    apiRequest.mockResolvedValue({});
+    const phone = ['task_alerts_push', 'ticket_alerts_push', 'estimate_alerts_push'];
+    await actions.alerts(alertsEvent(['ticket_alerts_push'], phone));
+    expect(apiRequest.mock.calls[0][1].body).toEqual({
+      task_alerts_push: false,
+      ticket_alerts_push: true,
+      estimate_alerts_push: false
+    });
+  });
+
+  it('ignores a name that is not an alert switch', async () => {
+    apiRequest.mockResolvedValue({});
+    await actions.alerts(alertsEvent(['daily_email', 'role'], ['daily_email', 'role']));
+    expect(apiRequest.mock.calls[0][1].body).toEqual({ daily_email: true });
   });
 
   it('reports a refused save', async () => {

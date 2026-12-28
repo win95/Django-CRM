@@ -15,6 +15,7 @@ from common.serializer import (
     TeamsSerializer,
     UserSerializer,
 )
+from common.token_access import token_may_read
 from common.utils import validate_upload_size
 from contacts.access import visible_contacts_qs
 from contacts.models import Contact
@@ -30,6 +31,7 @@ from invoices.models import (
     Product,
     RecurringInvoice,
     RecurringInvoiceLineItem,
+    document_totals,
     line_discount,
     line_gross,
 )
@@ -51,7 +53,10 @@ class OpportunityMinimalSerializer(serializers.ModelSerializer):
     def to_representation(self, instance):
         if not module_is_available(org_of(instance), "deals"):
             return None
-        return super().to_representation(instance)
+        data = super().to_representation(instance)
+        if not token_may_read("opportunities"):
+            data["amount"] = None
+        return data
 
     class Meta:
         model = Opportunity
@@ -1203,6 +1208,22 @@ class EstimateLineItemSerializer(serializers.ModelSerializer):
         read_only_fields = ("id", "discount_amount", "tax_amount", "subtotal", "total")
 
 
+class EstimateStandingRuleSerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    name = serializers.CharField()
+    state = serializers.CharField()
+    reason = serializers.CharField(allow_blank=True)
+
+
+class EstimateStandingSerializer(serializers.Serializer):
+    """Where an unsent estimate stands with the approval rules it matches."""
+
+    state = serializers.ChoiceField(
+        choices=["needed", "pending", "approved", "rejected"]
+    )
+    rules = EstimateStandingRuleSerializer(many=True)
+
+
 class EstimateListSerializer(serializers.ModelSerializer):
     """Lightweight serializer for Estimate list views.
 
@@ -1221,6 +1242,7 @@ class EstimateListSerializer(serializers.ModelSerializer):
     project = serializers.SerializerMethodField()
     deposit_invoice = serializers.SerializerMethodField()
     deposit = serializers.SerializerMethodField()
+    approval = serializers.SerializerMethodField()
     is_expired = serializers.BooleanField(read_only=True)
 
     class Meta:
@@ -1249,6 +1271,7 @@ class EstimateListSerializer(serializers.ModelSerializer):
             "project",
             "deposit_invoice",
             "deposit",
+            "approval",
             "created_at",
         )
 
@@ -1308,6 +1331,12 @@ class EstimateListSerializer(serializers.ModelSerializer):
     @extend_schema_field(EstimateDepositSerializer(allow_null=True))
     def get_deposit(self, obj):
         return estimate_deposit(obj)
+
+    @extend_schema_field(EstimateStandingSerializer(allow_null=True))
+    def get_approval(self, obj):
+        # `invoices.approvals.standing`, worked out for the whole page. Null
+        # when no rule matches or the client already has it.
+        return self.context.get("approvals", {}).get(obj.pk)
 
 
 class EstimateSerializer(serializers.ModelSerializer):
@@ -1775,16 +1804,11 @@ class RecurringInvoiceCreateSerializer(serializers.ModelSerializer):
         )
         instance.subtotal = subtotal
 
-        # Capped at the subtotal, as on an invoice.
-        if instance.discount_type == "PERCENTAGE":
-            discount_amount = subtotal * (instance.discount_value / Decimal("100"))
-        else:
-            discount_amount = instance.discount_value
-        discount_amount = min(discount_amount, subtotal)
-
-        taxable = subtotal - discount_amount
-        instance.total_amount = taxable + (
-            taxable * (instance.tax_rate / Decimal("100"))
+        _discount, _tax, instance.total_amount = document_totals(
+            subtotal,
+            instance.discount_type,
+            instance.discount_value,
+            instance.tax_rate,
         )
 
     def create(self, validated_data):

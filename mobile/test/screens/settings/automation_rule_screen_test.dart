@@ -43,6 +43,8 @@ const _deal = AutomationObject(
     RuleField(key: 'assigned_to', label: 'Assigned to', type: 'people'),
   ],
   parent: RuleParent(key: 'account', label: 'Account'),
+  dateFields: ['close_date'],
+  repeats: true,
 );
 
 AutomationCatalogue _catalogue({int maxConditions = 20}) => AutomationCatalogue(
@@ -58,11 +60,14 @@ AutomationCatalogue _catalogue({int maxConditions = 20}) => AutomationCatalogue(
   actions: const ['set_field', 'assign', 'create_task', 'notify', 'webhook'],
   people: const [RulePerson(id: 'p-asha', name: 'Asha')],
   maxConditions: maxConditions,
+  maxWaitHours: 2160,
 );
 
 AutomationRule _rule({
   TriggerDraft? trigger,
   List<ConditionDraft>? conditions,
+  bool stopProcessing = false,
+  int? waitHours,
 }) => AutomationRule(
   id: _id,
   name: 'Deal won: onboarding',
@@ -71,6 +76,8 @@ AutomationRule _rule({
       trigger ?? TriggerDraft(event: 'updated', field: 'stage', to: 's-won'),
   conditions:
       conditions ?? [ConditionDraft(field: 'amount', op: 'gt', value: 0)],
+  stopProcessing: stopProcessing,
+  waitHours: waitHours,
   actions: [
     ActionDraft(
       type: 'notify',
@@ -224,7 +231,7 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
 
 Finder _dropdown(String label) => find.ancestor(
   of: find.text(label),
-  matching: find.byWidgetPredicate((w) => w is DropdownButtonFormField),
+  matching: find.byWidgetPredicate((w) => w is DropdownButtonFormField<String>),
 );
 
 Future<void> _openDropdown(WidgetTester tester, String label) =>
@@ -289,6 +296,66 @@ void main() {
     },
   );
 
+  testWidgets('Stop processing later rules is off until turned on and saved', (
+    tester,
+  ) async {
+    await _open(tester, AppRoutes.settingsAutomationRule(_id));
+    final stop = find.widgetWithText(
+      SwitchListTile,
+      'Stop processing later rules',
+    );
+    expect(tester.widget<SwitchListTile>(stop).value, isFalse);
+
+    await _tap(tester, stop);
+    expect(tester.widget<SwitchListTile>(stop).value, isTrue);
+    await _pressBack(tester);
+    expect(find.text('Discard changes?'), findsOneWidget);
+    await _tap(tester, find.text('Cancel'));
+
+    await _tap(tester, find.text('Save'));
+    expect(_h.api.calls.single.body['stop_processing'], isTrue);
+    expect(tester.widget<SwitchListTile>(stop).value, isTrue);
+  });
+
+  testWidgets('a wait is chosen, saved and cleared', (tester) async {
+    await _open(
+      tester,
+      AppRoutes.settingsAutomationRule(_id),
+      rule: _rule(waitHours: 24),
+    );
+    await _tap(tester, find.byKey(const Key('rule-wait')));
+    await _tap(tester, find.text('3 days').last);
+    await _tap(tester, find.text('Save'));
+    expect(_h.api.calls.last.body['wait_hours'], 72);
+
+    await _tap(tester, find.byKey(const Key('rule-wait')));
+    await _tap(tester, find.text('Act at once').last);
+    await _tap(tester, find.text('Save'));
+    expect(_h.api.calls.last.body['wait_hours'], isNull);
+  });
+
+  testWidgets('a rule that stops later rules opens on and can be turned off', (
+    tester,
+  ) async {
+    await _open(
+      tester,
+      AppRoutes.settingsAutomationRule(_id),
+      rule: _rule(stopProcessing: true),
+    );
+    final stop = find.widgetWithText(
+      SwitchListTile,
+      'Stop processing later rules',
+    );
+    expect(tester.widget<SwitchListTile>(stop).value, isTrue);
+    await _rename(tester, 'Renamed');
+    await _tap(tester, find.text('Save'));
+    expect(_h.api.calls.last.body['stop_processing'], isTrue);
+
+    await _tap(tester, stop);
+    await _tap(tester, find.text('Save'));
+    expect(_h.api.calls.last.body['stop_processing'], isFalse);
+  });
+
   testWidgets('with no list row, the status comes from the rule itself', (
     tester,
   ) async {
@@ -336,7 +403,7 @@ void main() {
     expect(find.text('Deal updated: Stage changes to Won'), findsOneWidget);
     expect(find.text('Object'), findsNothing);
     expect(
-      find.byWidgetPredicate((w) => w is DropdownButtonFormField),
+      find.byWidgetPredicate((w) => w is DropdownButtonFormField<String>),
       findsNothing,
     );
     expect(find.text('Amount is more than 0'), findsOneWidget);
@@ -349,8 +416,7 @@ void main() {
       await _open(tester, AppRoutes.settingsAutomationNew);
       await _choose(tester, 'Object', 'Deal');
       await _tap(tester, find.text('Deal created'));
-      expect(find.text('is created'), findsOneWidget);
-      await _tap(tester, find.text('is updated'));
+      await _choose(tester, 'When it runs', 'is updated');
 
       await _openDropdown(tester, 'Field');
       expect(find.text('Any field'), findsWidgets);
@@ -386,6 +452,79 @@ void main() {
     },
   );
 
+  testWidgets('a date trigger takes days and a date, and cannot wait', (
+    tester,
+  ) async {
+    await _open(tester, AppRoutes.settingsAutomationNew);
+    await _choose(tester, 'Object', 'Deal');
+    await _tap(tester, find.text('Deal created'));
+    await _choose(tester, 'When it runs', 'reaches a date');
+    await _tap(tester, find.byKey(const Key('trigger-days')));
+    await _tap(tester, find.text('7 days before').last);
+    await _tap(tester, find.text('Done'));
+    expect(find.text('Deal: 7 days before Close date'), findsOneWidget);
+    expect(find.byKey(const Key('rule-wait')), findsNothing);
+    expect(find.text('Stop processing later rules'), findsNothing);
+
+    await _tap(tester, find.text('Save'));
+    expect(_h.api.calls.single.body['trigger'], {
+      'event': 'date',
+      'field': 'close_date',
+      'days': -7,
+    });
+  });
+
+  testWidgets('a schedule takes a day, or every day, and cannot wait', (
+    tester,
+  ) async {
+    await _open(tester, AppRoutes.settingsAutomationNew);
+    await _choose(tester, 'Object', 'Deal');
+    await _tap(tester, find.text('Deal created'));
+    await _choose(tester, 'When it runs', 'matches, every day or week');
+    expect(find.text('Every Monday'), findsOneWidget);
+    await _tap(tester, find.byKey(const Key('trigger-weekday')));
+    await _tap(tester, find.text('Every day').last);
+    await _tap(tester, find.text('Done'));
+    expect(find.text('Deal: Every day'), findsOneWidget);
+    expect(find.byKey(const Key('rule-wait')), findsNothing);
+    expect(find.text('Stop processing later rules'), findsNothing);
+
+    await _tap(tester, find.text('Save'));
+    expect(_h.api.calls.single.body['trigger'], {
+      'event': 'schedule',
+      'weekday': null,
+    });
+  });
+
+  testWidgets('a button trigger takes a label, an audience and a question', (
+    tester,
+  ) async {
+    await _open(tester, AppRoutes.settingsAutomationNew);
+    await _choose(tester, 'Object', 'Deal');
+    await _tap(tester, find.text('Deal created'));
+    await _choose(tester, 'When it runs', 'button is tapped');
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Button label'),
+      'Qualify',
+    );
+    await _choose(tester, 'Who sees it', 'Admins only');
+    await _tap(tester, find.text('Ask a question first'));
+    await tester.enterText(find.widgetWithText(TextField, 'Question'), 'Why');
+    await _tap(tester, find.text('Done'));
+    expect(find.text('Deal button "Qualify"'), findsOneWidget);
+    // It is never one of several rules on a change, so there is none to stop.
+    expect(find.text('Stop processing later rules'), findsNothing);
+
+    await _tap(tester, find.text('Save'));
+    expect(_h.api.calls.single.body['trigger'], {
+      'event': 'button',
+      'label': 'Qualify',
+      'who': 'admins',
+      'confirm': false,
+      'ask': 'Why',
+    });
+  });
+
   testWidgets('the condition sheet offers was only on an updated trigger', (
     tester,
   ) async {
@@ -403,7 +542,7 @@ void main() {
     expect(find.textContaining('Amount is'), findsNothing);
 
     await _tap(tester, find.text('Deal created'));
-    await _tap(tester, find.text('is updated'));
+    await _choose(tester, 'When it runs', 'is updated');
     await _tap(tester, find.text('Done'));
     await _tap(tester, find.text('Add condition'));
     await _choose(tester, 'Field', 'Amount');
@@ -487,6 +626,8 @@ void main() {
       expect(call.body, {
         'name': 'Deal won: kick-off',
         'match': 'any',
+        'stop_processing': false,
+        'wait_hours': null,
         'trigger': {'event': 'updated', 'field': 'stage', 'to': 's-won'},
         'conditions': [
           {'field': 'amount', 'op': 'gt', 'value': 0},
@@ -869,7 +1010,7 @@ void main() {
       await _open(tester, AppRoutes.settingsAutomationNew);
       await _choose(tester, 'Object', 'Deal');
       await _tap(tester, find.text('Deal created'));
-      await _tap(tester, find.text('is updated'));
+      await _choose(tester, 'When it runs', 'is updated');
       await _choose(tester, 'Field', 'Stage');
       await _tap(tester, find.text('Done'));
       expect(find.text('Deal updated: Stage changes'), findsOneWidget);
