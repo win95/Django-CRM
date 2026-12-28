@@ -13,6 +13,8 @@ import crum
 from django.http import JsonResponse
 from rest_framework.response import Response
 
+from common.token_access import token_may_read
+
 
 @dataclass(frozen=True)
 class Module:
@@ -148,6 +150,7 @@ _LEADS = (
     "LeadStage",
     "LeadIntake",
     "LeadIntakeEvent",
+    "AdSpend",
 )
 _DEALS = ("DealPipeline", "DealStage", "Opportunity", "OpportunityLineItem")
 _TASKS = (
@@ -167,7 +170,7 @@ _CASES = (
 _INVOICES = (
     "InvoiceTemplate", "Invoice", "InvoiceLineItem", "Payment", "Estimate",
     "EstimateLineItem", "RecurringInvoice", "RecurringInvoiceLineItem",
-    "InvoiceHistory",
+    "InvoiceHistory", "EstimateApprovalRule", "EstimateApproval",
 )  # fmt: skip
 
 # invoices.Product is absent on purpose: it follows deals or invoices.
@@ -267,8 +270,31 @@ def module_on_since(org, key) -> datetime | None:
     return when if when.tzinfo else when.replace(tzinfo=UTC)
 
 
+# The API root segment, as token scopes name it, that serves each module.
+MODULE_RESOURCES = {
+    "deals": "opportunities",
+    "leads": "leads",
+    "goals": "opportunities",
+    "tasks": "tasks",
+    "tickets": "cases",
+    "knowledge_base": "cases",
+    "documents": "documents",
+    "projects": "projects",
+    "invoices": "invoices",
+    "timesheet": "time-entries",
+}
+
+
+def may_show_module(org, key) -> bool:
+    """Whether a response may include this module's records: the module is on,
+    and the request's API token, if it came with one, may read them."""
+    return module_is_available(org, key) and token_may_read(MODULE_RESOURCES[key])
+
+
 def only_available(org, key, queryset):
-    return queryset if module_is_available(org, key) else queryset.none()
+    """``queryset``, or nothing when `may_show_module` says no. For what a
+    response shows, never to decide a write."""
+    return queryset if may_show_module(org, key) else queryset.none()
 
 
 def org_of(record):
@@ -354,6 +380,7 @@ ROUTE_MODULES: dict[str, Requires] = {
     "api/documents/": Requires(("documents",)),
     "api/profile/calendar-feed/": Requires(("tasks",)),
     "api/public/calendar/": Requires(("tasks",)),
+    "api/public/daily-email/": CORE,
     "api/public/csat/": Requires(("tickets",)),
     "api/org/help-center/": Requires(("knowledge_base",)),
     "api/portal/cases/": Requires(("tickets",)),
@@ -372,6 +399,7 @@ ROUTE_MODULES: dict[str, Requires] = {
     "api/org/": CORE,
     "api/packs/": CORE,
     "api/profile/": CORE,
+    "api/recycle-bin/": CORE,
     "api/saved-views/": CORE,
     "api/search/": CORE,
     "api/tags/": CORE,

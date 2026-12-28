@@ -10,7 +10,7 @@ pattern operator; tenant text is only ever compared, never evaluated.
 import logging
 from decimal import Decimal
 
-from automation.capture import CREATED, UPDATED, Change
+from automation.capture import UPDATED, Change
 
 logger = logging.getLogger(__name__)
 
@@ -129,10 +129,10 @@ def _moved(old, new):
 
 def trigger_matches(trigger: dict, change: Change) -> bool:
     event = trigger.get("event")
-    if event == CREATED:
-        return change.event == CREATED
-    if event != UPDATED or change.event != UPDATED:
+    if event != change.event:
         return False
+    if event != UPDATED:
+        return True
     field = trigger.get("field")
     if not field:
         return any(_moved(old, new) for old, new in change.changes.values())
@@ -144,6 +144,16 @@ def trigger_matches(trigger: dict, change: Change) -> bool:
     old, new = _unset_as_false(*change.changes[field])
     try:
         return _equal(new, to) and not _equal(old, to)
+    except Exception:
+        return False
+
+
+def trigger_holds(trigger: dict, value) -> bool:
+    """Whether a change "to" a value still stands, `value` being the current one."""
+    if trigger.get("event") != UPDATED or trigger.get("to") is None:
+        return True
+    try:
+        return _equal(*_unset_as_false(value, trigger["to"]))
     except Exception:
         return False
 

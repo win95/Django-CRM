@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../config/api_config.dart';
+import '../../core/app_info.dart';
 import '../../core/theme/theme.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/custom_objects_provider.dart';
@@ -68,9 +69,16 @@ class _MoreScreenState extends ConsumerState<MoreScreen> {
             MenuRow(
               icon: LucideIcons.bell,
               label: 'Notifications',
-              description: 'Mentions and comments on your tickets',
+              description: 'What is assigned to you, mentions and other alerts',
               onTap: () => context.push(AppRoutes.notifications),
             ),
+            if (ref.watch(shownModulesProvider)?.isOn('deals') ?? true)
+              MenuRow(
+                icon: LucideIcons.trendingUp,
+                label: 'Forecast',
+                description: 'Sales expected each month, and what was won',
+                onTap: () => context.push(AppRoutes.dealForecast),
+              ),
             for (final key in _workspaceModuleKeys(
               ref.watch(shownModulesProvider),
             ))
@@ -181,7 +189,7 @@ class _MoreScreenState extends ConsumerState<MoreScreen> {
             const SizedBox(height: 24),
             Center(
               child: Text(
-                'Version 1.0.0',
+                'Version $appVersion',
                 style: AppTypography.caption.copyWith(
                   color: AppColors.textTertiary,
                 ),

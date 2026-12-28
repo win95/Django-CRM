@@ -13,7 +13,7 @@
    *   alone. The counts are shown so it is clear what is being preserved.
    */
   import { tick, untrack } from 'svelte';
-  import { enhance } from '$app/forms';
+  import { enhance } from '#lib/enhance.js';
   import RecordFieldInputs from '#lib/v2/components/RecordFieldInputs.svelte';
   import PageHeader from '#lib/v2/components/PageHeader.svelte';
   import { ChevronRight, TriangleAlert } from '@lucide/svelte';
@@ -201,11 +201,11 @@
         bind:value={form.description}></textarea>
     </div>
 
-    <p class="v2-sub" style="font-size:12px;margin:6px 0 0">
+    <p class="v2-sub" style="font-size:var(--v2-text-sm);margin:6px 0 0">
       {#if data.server.account}
-        Linked to <a href={resolve(`accounts/${data.server.account.id}`)}
-          >{data.server.account.name}</a
-        >, which cannot be changed after the ticket is raised.
+        Linked to <a href={resolve(`accounts/${data.server.account.id}`)}>
+          {data.server.account.name}
+        </a>, which cannot be changed after the ticket is raised.
       {:else}
         Not linked to an account, and that cannot be changed after the ticket is raised.
       {/if}
@@ -249,7 +249,6 @@
     align-items: center;
     gap: 9px;
     margin-top: 22px;
-    padding-bottom: 40px;
   }
   @media (max-width: 720px) {
     .pair,

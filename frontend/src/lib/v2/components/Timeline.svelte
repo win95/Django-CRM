@@ -1,6 +1,6 @@
 <script lang="ts">
   import { relativeTime } from '#lib/v2/format.js';
-  import { enhance } from '$app/forms';
+  import { enhance } from '#lib/enhance.js';
   import ConfirmAction from '#lib/v2/components/ConfirmAction.svelte';
 
   /**
@@ -56,8 +56,13 @@
             }}
         >
           <input type="hidden" name="note" value={e.note.id} />
-          <textarea name="comment" rows="3" class="v2-input" maxlength={10000} required
-            >{e.body}</textarea
+          <textarea
+            name="comment"
+            aria-label="Edit note"
+            rows="3"
+            class="v2-input"
+            maxlength={10000}
+            required>{e.body}</textarea
           >
           {#if failure?.id === e.note.id}
             <p class="v2-error" role="alert">{failure.message}</p>
@@ -70,8 +75,10 @@
               onclick={() => {
                 editing = null;
                 dismissed = noteFailure;
-              }}>Cancel</button
+              }}
             >
+              Cancel
+            </button>
           </div>
         </form>
       {:else}
@@ -88,8 +95,10 @@
             <button
               class="v2-btn v2-btn-quiet"
               type="button"
-              onclick={() => (editing = e.note?.id ?? null)}>Edit</button
+              onclick={() => (editing = e.note?.id ?? null)}
             >
+              Edit
+            </button>
           {/if}
           {#if e.note.canDelete}
             <ConfirmAction
@@ -120,7 +129,7 @@
 <style>
   .edit textarea {
     width: 100%;
-    font-size: 13px;
+    font-size: var(--v2-text-md);
   }
   .row {
     display: flex;
@@ -135,7 +144,7 @@
     }
   }
   .detail {
-    font-size: 12.5px;
+    font-size: var(--v2-text-sm);
     line-height: 1.5;
     white-space: pre-wrap;
     overflow-wrap: anywhere;

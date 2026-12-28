@@ -465,6 +465,24 @@ class TestFieldWrites:
         )
         assert response.status_code == 400
 
+    @pytest.mark.parametrize(("formula", "status"), [("{title}", 400), ("", 200)])
+    def test_a_calculated_field_cannot_be_asked_for(
+        self, admin_client, org_a, form, formula, status
+    ):
+        definition = CustomFieldDefinition.objects.create(
+            org=org_a,
+            target_model="Lead",
+            key="line",
+            label="Line",
+            field_type="text",
+            formula=formula,
+        )
+        row = {"source": "custom", "custom_field": str(definition.id), "label": "L"}
+        response = admin_client.put(
+            detail_url(form), {"name": "Contact us", "fields": [row]}, format="json"
+        )
+        assert response.status_code == status
+
     def test_a_row_naming_both_targets_is_400(self, admin_client, org_a, form):
         definition = CustomFieldDefinition.objects.create(
             org=org_a,
@@ -501,11 +519,18 @@ class TestSubmissions:
         form.save(update_fields=["is_published"])
         return submit_form(form, {"email": "pat@example.com"})
 
-    def test_a_member_can_read_submissions(self, user_client, org_a, form):
+    def test_an_admin_can_read_submissions(self, admin_client, org_a, form):
         self._one_submission(form, org_a)
-        response = user_client.get(f"{detail_url(form)}submissions/")
+        response = admin_client.get(f"{detail_url(form)}submissions/")
         assert response.status_code == 200
         assert len(response.data["results"]) == 1
+
+    def test_a_member_cannot_read_submissions(self, user_client, org_a, form):
+        self._one_submission(form, org_a)
+        response = user_client.get(f"{detail_url(form)}submissions/")
+        assert response.status_code == 403
+        assert "results" not in response.data
+        assert user_client.get(detail_url(form)).status_code == 200
 
     def test_another_org_cannot_read_submissions(self, org_b_client, org_a, form):
         self._one_submission(form, org_a)

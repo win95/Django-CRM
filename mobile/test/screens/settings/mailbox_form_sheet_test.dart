@@ -1,3 +1,4 @@
+import 'package:bottle_crm/core/theme/theme.dart';
 import 'package:bottle_crm/data/models/lead_source.dart';
 import 'package:bottle_crm/data/models/lookup_models.dart';
 import 'package:bottle_crm/data/models/mailbox.dart';
@@ -44,6 +45,7 @@ void main() {
       ]),
     ],
     child: MaterialApp(
+      theme: AppTheme.light,
       home: Scaffold(
         body: Builder(
           builder: (context) => ElevatedButton(
@@ -73,6 +75,53 @@ void main() {
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
   }
+
+  group('automatic reply', () {
+    final toggle = find.byKey(const ValueKey('mailbox-acknowledgment'));
+
+    Mailbox answering(bool? on) => Mailbox.fromJson({
+      'id': 'm1',
+      'address': 'help@acme.com',
+      'provider': 'ses',
+      'default_priority': 'Normal',
+      'send_acknowledgment': ?on,
+    });
+
+    Future<void> flipAndSave(WidgetTester tester) async {
+      await tester.ensureVisible(toggle);
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Save changes'));
+      await tester.tap(find.text('Save changes'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('switches on', (tester) async {
+      await open(tester, answering(false));
+      await flipAndSave(tester);
+      expect(result!['send_acknowledgment'], isTrue);
+    });
+
+    testWidgets('switches off', (tester) async {
+      await open(tester, answering(true), textScale: 2);
+      expect(tester.takeException(), isNull);
+      await flipAndSave(tester);
+      expect(result!['send_acknowledgment'], isFalse);
+    });
+
+    testWidgets('an unchanged one is not sent', (tester) async {
+      await open(tester, answering(true));
+      await tester.ensureVisible(find.text('Save changes'));
+      await tester.tap(find.text('Save changes'));
+      await tester.pumpAndSettle();
+      expect(result!.containsKey('send_acknowledgment'), isFalse);
+    });
+
+    testWidgets('is not offered by a server without it', (tester) async {
+      await open(tester, answering(null));
+      expect(toggle, findsNothing);
+    });
+  });
 
   testWidgets('offers the deactivated assignee, labelled, with a note', (
     tester,
@@ -265,6 +314,7 @@ void main() {
             leadSourcesProvider.overrideWith(_FakeSources.new),
           ],
           child: MaterialApp(
+            theme: AppTheme.light,
             home: Scaffold(
               body: Builder(
                 builder: (context) => ElevatedButton(

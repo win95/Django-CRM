@@ -14,7 +14,7 @@
    *    unconditional, stop-processing rule appears, everything below it is
    *    dead, and "matched 0 times" on its own looks like a quiet month.
    */
-  import { enhance } from '$app/forms';
+  import { enhance } from '#lib/enhance.js';
   import PageHeader from '#lib/v2/components/PageHeader.svelte';
   import SettingsCrumb from '#lib/v2/components/SettingsCrumb.svelte';
   import Pill from '#lib/v2/components/Pill.svelte';
@@ -323,6 +323,7 @@
                     id={i === 0 ? 'r-cond-0' : undefined}
                     class="v2-input"
                     name="condition_field_{i}"
+                    aria-label="Condition {i + 1} field"
                     bind:value={row.field}
                   >
                     <option value="">Choose a field</option>
@@ -337,7 +338,12 @@
                       <option {value}>{label}</option>
                     {/each}
                   </select>
-                  <select class="v2-input" name="condition_op_{i}" bind:value={row.op}>
+                  <select
+                    class="v2-input"
+                    name="condition_op_{i}"
+                    aria-label="Condition {i + 1} operator"
+                    bind:value={row.op}
+                  >
                     {#each Object.entries(CONDITION_OP_LABEL) as [value, label] (value)}
                       <option {value}>{label}</option>
                     {/each}
@@ -345,6 +351,7 @@
                   <input
                     class="v2-input"
                     name="condition_value_{i}"
+                    aria-label="Condition {i + 1} value"
                     bind:value={row.value}
                     placeholder="Value"
                   />
@@ -402,7 +409,7 @@
       {#each rules as r, i (r.id)}
         {@const next = nextInRotation(r)}
         {@const inactiveTargets = r.target_assignees.filter((a) => !a.is_active)}
-        <div class="v2-card v2-rule" style="opacity:{r.is_active && !r.unreachable ? 1 : 0.62}">
+        <div class="v2-card v2-rule" class:v2-off={!(r.is_active && !r.unreachable)}>
           <!-- The handle and the number say the same thing: this position is
                the logic. Dragging is the edit; the number is the reading. -->
           <div class="v2-rule-order">
@@ -412,12 +419,15 @@
 
           <div style="flex:1;min-width:0">
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-              <b style="font-size:13.5px">{r.name}</b>
+              <b style="font-size:var(--v2-text-md)">{r.name}</b>
               {#if !r.is_active}<Pill tone="slate">Off</Pill>{/if}
               {#if r.unreachable && r.is_active}<Pill tone="rust">Never runs</Pill>{/if}
             </div>
 
-            <div class="v2-sub" style="font-size:12.5px;margin-top:5px;white-space:normal">
+            <div
+              class="v2-sub"
+              style="font-size:var(--v2-text-sm);margin-top:5px;white-space:normal"
+            >
               <b style="font-weight:600;color:var(--v2-ink)">When</b>
               {when(r)}
               <b style="font-weight:600;color:var(--v2-ink)">→</b>
@@ -425,7 +435,7 @@
             </div>
 
             {#if next}
-              <div class="v2-sub" style="font-size:11.5px;margin-top:5px">
+              <div class="v2-sub" style="font-size:var(--v2-text-xs);margin-top:5px">
                 Next in the rotation: {next.name}
               </div>
             {/if}
@@ -460,9 +470,11 @@
             <span class="v2-num" style="font-size:15px;font-weight:600">
               {count(r.matched_last_30d)}
             </span>
-            <span class="v2-sub" style="font-size:10.5px">matched, 30d</span>
+            <span class="v2-sub" style="font-size:var(--v2-text-xs)">matched, 30d</span>
             {#if !r.stop_processing && r.is_active}
-              <span class="v2-sub" style="font-size:10.5px;margin-top:4px">falls through</span>
+              <span class="v2-sub" style="font-size:var(--v2-text-xs);margin-top:4px">
+                falls through
+              </span>
             {/if}
           </div>
 
@@ -498,7 +510,7 @@
       {/each}
     </div>
 
-    <p class="v2-sub" style="font-size:11.5px;margin-top:16px;max-width:62ch">
+    <p class="v2-sub" style="font-size:var(--v2-text-xs);margin-top:16px;max-width:62ch">
       A ticket takes the first rule that matches. Rules marked “falls through” keep going down the
       list after they run, so a ticket can be touched by more than one.
     </p>
@@ -517,7 +529,7 @@
     align-items: center;
     gap: 2px;
     flex: none;
-    font-size: 12px;
+    font-size: var(--v2-text-sm);
     color: var(--v2-slate);
     padding-top: 1px;
   }
@@ -539,7 +551,7 @@
     gap: 7px;
     align-items: flex-start;
     margin-top: 9px;
-    font-size: 12px;
+    font-size: var(--v2-text-sm);
     color: var(--v2-slate);
     line-height: 1.45;
   }

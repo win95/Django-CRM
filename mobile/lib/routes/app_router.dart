@@ -17,6 +17,8 @@ import '../screens/objects/object_record_detail_screen.dart';
 import '../screens/objects/object_record_form_screen.dart';
 import '../screens/objects/object_records_screen.dart';
 import '../screens/auth/splash_screen.dart';
+import '../screens/auth/account_deactivated_screen.dart';
+import '../screens/auth/delete_account_screen.dart';
 import '../screens/auth/login_screen.dart';
 import '../screens/auth/magic_link_email_screen.dart';
 import '../screens/auth/magic_link_code_screen.dart';
@@ -41,6 +43,7 @@ import '../screens/leads/lead_form_screen.dart';
 import '../screens/leads/lead_board_screen.dart';
 import '../screens/deals/deals_list_screen.dart';
 import '../screens/deals/deal_detail_screen.dart';
+import '../screens/deals/deal_forecast_screen.dart';
 import '../screens/deals/deal_form_screen.dart';
 import '../screens/tickets/tickets_list_screen.dart';
 import '../screens/tickets/ticket_detail_screen.dart';
@@ -61,6 +64,7 @@ import '../screens/settings/api_tokens_screen.dart';
 import '../screens/settings/calendar_feed_screen.dart';
 import '../screens/settings/my_api_tokens_screen.dart';
 import '../screens/settings/approval_rules_screen.dart';
+import '../screens/settings/estimate_approval_rules_screen.dart';
 import '../screens/settings/business_hours_screen.dart';
 import '../screens/settings/escalation_screen.dart';
 import '../screens/settings/inbound_email_screen.dart';
@@ -81,9 +85,14 @@ import '../screens/settings/tags_screen.dart';
 import '../screens/settings/web_form_detail_screen.dart';
 import '../screens/settings/web_forms_screen.dart';
 import '../screens/settings/audit_log_screen.dart';
+import '../screens/settings/recycle_bin_screen.dart';
 import '../screens/settings/automation/automation_runs_screen.dart';
 import '../screens/settings/automation/automation_rule_screen.dart';
 import '../screens/settings/automation/automation_rules_screen.dart';
+import '../screens/settings/automation/scoring_rule_screen.dart';
+import '../screens/settings/automation/scoring_rules_screen.dart';
+import '../screens/settings/automation/validation_rule_screen.dart';
+import '../screens/settings/automation/validation_rules_screen.dart';
 import '../screens/settings/webhook_detail_screen.dart';
 import '../screens/settings/webhooks_screen.dart';
 import '../screens/settings/team_screen.dart';
@@ -105,6 +114,7 @@ import '../screens/goals/goal_form_screen.dart';
 import '../screens/goals/goal_history_screen.dart';
 import '../screens/invoices/invoices_list_screen.dart';
 import '../screens/invoices/invoice_detail_screen.dart';
+import '../screens/invoices/estimate_approvals_screen.dart';
 import '../screens/invoices/estimates_list_screen.dart';
 import '../screens/invoices/recurring_list_screen.dart';
 import '../screens/invoices/products_list_screen.dart';
@@ -130,12 +140,17 @@ const _publicRoutes = [
   AppRoutes.login,
   AppRoutes.magicLinkEmail,
   AppRoutes.magicLinkCode,
+  AppRoutes.accountDeactivated,
 ];
 
 /// Routes that require authentication but not org selection
 // Reachable with a session but no org: the picker, and the screen that
 // creates the org the picker has none of.
-const _authOnlyRoutes = [AppRoutes.orgSelection, AppRoutes.orgCreate];
+const _authOnlyRoutes = [
+  AppRoutes.orgSelection,
+  AppRoutes.orgCreate,
+  AppRoutes.accountDelete,
+];
 
 /// Router Provider
 final appRouterProvider = Provider<GoRouter>((ref) {
@@ -161,8 +176,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
 
       // Handle org selection routes
       if (_authOnlyRoutes.contains(currentPath)) {
-        // Already on org selection, allow it
-        return null;
+        // With nothing to pick from, the picker is only a step in the way.
+        final noOrgs = authState.organizations?.isEmpty ?? false;
+        return noOrgs && currentPath == AppRoutes.orgSelection
+            ? AppRoutes.orgCreate
+            : null;
       }
 
       // Redirect to org selection if needed
@@ -210,6 +228,17 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           final email = state.uri.queryParameters['email'] ?? '';
           return MagicLinkCodeScreen(email: email);
         },
+      ),
+      GoRoute(
+        path: AppRoutes.accountDeactivated,
+        name: 'accountDeactivated',
+        builder: (context, state) => const AccountDeactivatedScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.accountDelete,
+        name: 'accountDelete',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => const DeleteAccountScreen(),
       ),
       GoRoute(
         path: AppRoutes.solutions,
@@ -553,6 +582,15 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(
+        path: AppRoutes.estimateApprovals,
+        name: 'estimateApprovals',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => ModuleGate(
+          path: AppRoutes.estimateApprovals,
+          child: const EstimateApprovalsScreen(),
+        ),
+      ),
+      GoRoute(
         path: AppRoutes.recurring,
         name: 'recurring',
         parentNavigatorKey: _rootNavigatorKey,
@@ -785,6 +823,63 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(
+        path: AppRoutes.settingsRecycleBin,
+        name: 'settingsRecycleBin',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => const RecycleBinScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.settingsScoringRules,
+        name: 'settingsScoringRules',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => ModuleGate(
+          path: AppRoutes.settingsScoringRules,
+          child: const ScoringRulesScreen(),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.settingsScoringRuleNew,
+        name: 'settingsScoringRuleNew',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => ModuleGate(
+          path: AppRoutes.settingsScoringRuleNew,
+          child: const ScoringRuleScreen(),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.settingsScoringRuleDetail,
+        name: 'settingsScoringRuleDetail',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => ModuleGate(
+          path: AppRoutes.settingsScoringRuleDetail,
+          child: ScoringRuleScreen(
+            key: ValueKey('scoring-rule-${state.pathParameters['ruleId']}'),
+            ruleId: state.pathParameters['ruleId'] ?? '',
+          ),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.settingsValidationRules,
+        name: 'settingsValidationRules',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => const ValidationRulesScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.settingsValidationRuleNew,
+        name: 'settingsValidationRuleNew',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => const ValidationRuleScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.settingsValidationRuleDetail,
+        name: 'settingsValidationRuleDetail',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => ValidationRuleScreen(
+          key: ValueKey('validation-rule-${state.pathParameters['ruleId']}'),
+          ruleId: state.pathParameters['ruleId'] ?? '',
+        ),
+      ),
+      GoRoute(
         path: AppRoutes.settingsAuditLog,
         name: 'settingsAuditLog',
         parentNavigatorKey: _rootNavigatorKey,
@@ -907,6 +1002,15 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => ModuleGate(
           path: AppRoutes.settingsTicketApprovals,
           child: const ApprovalRulesScreen(),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.settingsEstimateApprovals,
+        name: 'settingsEstimateApprovals',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => ModuleGate(
+          path: AppRoutes.settingsEstimateApprovals,
+          child: const EstimateApprovalRulesScreen(),
         ),
       ),
       GoRoute(
@@ -1088,6 +1192,15 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                     ),
                   ),
                   GoRoute(
+                    path: 'forecast',
+                    name: 'dealForecast',
+                    parentNavigatorKey: _rootNavigatorKey,
+                    builder: (context, state) => const ModuleGate(
+                      path: AppRoutes.dealForecast,
+                      child: DealForecastScreen(),
+                    ),
+                  ),
+                  GoRoute(
                     path: ':id',
                     name: 'dealDetail',
                     parentNavigatorKey: _rootNavigatorKey,
@@ -1201,6 +1314,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                         ),
                         // `?project=<id>` from a project's Tasks tab.
                         initialProjectId: state.uri.queryParameters['project'],
+                        // `?parent=<id>` from a task's Subtasks card.
+                        parentTaskId: state.uri.queryParameters['parent'],
                       ),
                     ),
                   ),

@@ -52,8 +52,10 @@
         <a
           class="v2-btn v2-btn-sm"
           href={resolve(`tasks/calendar?month=${data.thisMonth}`)}
-          data-sveltekit-reset="false">Today</a
+          data-sveltekit-reset="false"
         >
+          Today
+        </a>
       {/if}
       <a
         class="v2-btn v2-btn-icon"
@@ -164,6 +166,8 @@
     gap: 6px;
   }
   .v2-btn-icon {
+    min-width: var(--v2-tap);
+    justify-content: center;
     padding-left: 8px;
     padding-right: 8px;
   }
@@ -171,9 +175,9 @@
   /* Weekday header, aligned to the grid below it. */
   .v2-cal-head {
     display: grid;
-    grid-template-columns: repeat(7, 1fr);
+    grid-template-columns: repeat(7, minmax(0, 1fr));
     gap: 6px;
-    padding: 14px 16px 6px;
+    padding: 14px 0 6px;
     flex: none;
   }
   .v2-cal-head .v2-label {
@@ -181,11 +185,11 @@
   }
 
   .v2-cal-grid-wrap {
-    padding: 0 16px 8px;
+    padding: 0 var(--v2-pad) 8px;
   }
   .v2-cal-grid {
     display: grid;
-    grid-template-columns: repeat(7, 1fr);
+    grid-template-columns: repeat(7, minmax(0, 1fr));
     grid-auto-rows: minmax(96px, auto);
     gap: 6px;
   }
@@ -196,7 +200,7 @@
     padding: 6px;
     background: var(--v2-card);
     border: 1px solid var(--v2-line);
-    border-radius: 8px;
+    border-radius: 6px;
     min-width: 0;
   }
   /* Days spilling in from the neighbouring months recede, so the current month
@@ -207,34 +211,34 @@
   }
   .v2-cal-out .v2-cal-daynum {
     color: var(--v2-slate);
-    opacity: 0.55;
+    font-weight: 400;
   }
   .v2-cal-weekend:not(.v2-cal-out) {
     background: color-mix(in srgb, var(--v2-slate) 5%, var(--v2-card));
   }
   .v2-cal-today {
-    border-color: var(--v2-ember);
+    border-color: var(--v2-accent);
   }
   .v2-cal-daynum {
-    font-size: 12px;
+    font-size: var(--v2-text-sm);
     font-weight: 600;
     color: var(--v2-ink);
     line-height: 1;
     display: flex;
     justify-content: flex-end;
   }
-  /* Today is the one Ember mark on the page. It is "you are here", the nearest
+  /* Today is the one Accent mark on the page. It is "you are here", the nearest
      thing a calendar has to something that needs you. */
   .v2-cal-today-badge {
     display: inline-grid;
     place-items: center;
-    min-width: 19px;
-    height: 19px;
+    min-width: 22px;
+    height: 22px;
     padding: 0 5px;
-    border-radius: 9px;
-    background: var(--v2-ember);
-    color: #fff;
-    font-size: 11.5px;
+    border-radius: 6px;
+    background: var(--v2-accent);
+    color: var(--v2-paper);
+    font-size: var(--v2-text-xs);
   }
   .v2-cal-cell-body {
     display: flex;
@@ -247,11 +251,12 @@
     display: flex;
     align-items: center;
     gap: 5px;
-    padding: 2px 5px;
+    min-height: 24px;
+    padding: 2px 6px;
     border-radius: 5px;
     background: var(--v2-paper);
     color: var(--v2-ink);
-    font-size: 11.5px;
+    font-size: var(--v2-text-xs);
     line-height: 1.35;
     text-decoration: none;
     min-width: 0;
@@ -260,7 +265,7 @@
     background: color-mix(in srgb, var(--v2-slate) 12%, var(--v2-card));
   }
   .v2-cal-chip-done {
-    opacity: 0.55;
+    color: var(--v2-slate);
   }
   .v2-cal-chip-done .v2-cal-chip-text {
     text-decoration: line-through;
@@ -278,19 +283,19 @@
     min-width: 0;
   }
   .v2-cal-more {
-    font-size: 11px;
+    font-size: var(--v2-text-xs);
     color: var(--v2-slate);
     padding: 1px 5px;
   }
   .v2-cal-overdue {
     margin-left: auto;
-    font-size: 10.5px;
+    font-size: var(--v2-text-xs);
     color: var(--v2-rust);
     font-weight: 600;
     flex: none;
   }
   .v2-cal-foot {
-    font-size: 12px;
+    font-size: var(--v2-text-sm);
     padding-top: 14px;
     padding-bottom: 24px;
   }
@@ -316,15 +321,13 @@
     font-weight: 650;
   }
   .v2-cal-agenda-today .v2-num {
-    color: var(--v2-ember);
+    color: var(--v2-accent);
   }
   .v2-cal-agenda-todaytag {
     display: block;
-    font-size: 10px;
-    color: var(--v2-ember);
+    font-size: var(--v2-text-sm);
+    color: var(--v2-accent);
     font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
   }
   .v2-cal-agenda-list {
     display: flex;
@@ -334,13 +337,13 @@
     flex: 1;
   }
   .v2-cal-agenda .v2-cal-chip {
-    font-size: 13px;
+    font-size: var(--v2-text-md);
     padding: 6px 9px;
     border: 1px solid var(--v2-line);
     background: var(--v2-card);
   }
 
-  @media (max-width: 767px) {
+  @media (max-width: 768px) {
     .v2-cal-grid-wrap,
     .v2-cal-head {
       display: none;

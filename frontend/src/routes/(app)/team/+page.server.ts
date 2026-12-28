@@ -1,5 +1,6 @@
 import { fail } from '@sveltejs/kit';
-import { listTeam, inviteUser, setRole, setStatus, isRole } from '#lib/server/v2/team.js';
+import { listTeam, inviteUser, setRole, setStatus, saveTeam, isRole } from '#lib/server/v2/team.js';
+import { listView } from '#lib/server/v2/list-view.js';
 import { readableError } from '#lib/server/v2/form-errors.js';
 import { apiStatus } from '#lib/api-errors.js';
 import type { Actions, PageServerLoad } from './$types';
@@ -12,8 +13,9 @@ import type { Actions, PageServerLoad } from './$types';
  * `forbidden` back rather than a broken page, because the underlying endpoints
  * are admin-only.
  */
-export const load: PageServerLoad = async ({ cookies }) => {
-  return await listTeam({ cookies });
+export const load: PageServerLoad = async (event) => {
+  const view = listView(event, 'team', ['cards', 'table']);
+  return { view, ...(await listTeam({ cookies: event.cookies })) };
 };
 
 export const actions: Actions = {
@@ -68,6 +70,27 @@ export const actions: Actions = {
       });
     }
     return { roleChanged: userId };
+  },
+
+  /** Create a team, or save one's name and members. */
+  saveTeam: async ({ cookies, request }) => {
+    const form = await request.formData();
+    const id = form.get('id')?.toString() || null;
+    const name = form.get('name')?.toString().trim() ?? '';
+    if (!name) return fail(400, { team: { error: 'Give the team a name.' } });
+    try {
+      await saveTeam({ cookies }, id, { name, users: form.getAll('users').map(String) });
+    } catch (err) {
+      return fail(apiStatus(err) === 403 ? 403 : 400, {
+        team: {
+          error:
+            apiStatus(err) === 403
+              ? 'Only an admin can change teams.'
+              : readableError(err, 'Could not save that team.')
+        }
+      });
+    }
+    return { teamSaved: name };
   },
 
   /**

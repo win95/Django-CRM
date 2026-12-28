@@ -93,11 +93,14 @@
       </form>
       <div class="stmt-presets">
         {#if data.previous}
-          <a href={resolve(`accounts/${data.accountId}/statement${query(data.previous)}`)}
-            >Previous month</a
+          <a
+            class="v2-hit"
+            href={resolve(`accounts/${data.accountId}/statement${query(data.previous)}`)}
           >
+            Previous month
+          </a>
         {/if}
-        <a href={resolve(`accounts/${data.accountId}/statement`)}>This month</a>
+        <a class="v2-hit" href={resolve(`accounts/${data.accountId}/statement`)}>This month</a>
       </div>
 
       {#if data.error}
@@ -149,9 +152,9 @@
                     <td data-m="hide"></td>
                     <td data-m="meta" class="v2-muted">Opening balance</td>
                     <td data-m="hide"></td>
-                    <td class="v2-r v2-num" data-m="tag"
-                      >{money(section.opening_balance, section.currency)}</td
-                    >
+                    <td class="v2-r v2-num" data-m="tag">
+                      {money(section.opening_balance, section.currency)}
+                    </td>
                   </tr>
                   {#each section.entries as entry, i (i)}
                     <tr>
@@ -159,8 +162,10 @@
                       <td data-m="meta">
                         <a
                           class="v2-num stmt-invoice"
-                          href={resolve(`invoices/${entry.invoice_id}`)}>{entry.invoice_number}</a
+                          href={resolve(`invoices/${entry.invoice_id}`)}
                         >
+                          {entry.invoice_number}
+                        </a>
                       </td>
                       <td data-m="meta">{entry.description}</td>
                       <td
@@ -170,9 +175,9 @@
                       >
                         {money(entry.amount, section.currency)}
                       </td>
-                      <td class="v2-r v2-num" data-m="meta" data-l="Balance"
-                        >{money(entry.balance, section.currency)}</td
-                      >
+                      <td class="v2-r v2-num" data-m="meta" data-l="Balance">
+                        {money(entry.balance, section.currency)}
+                      </td>
                     </tr>
                   {/each}
                 </tbody>
@@ -206,7 +211,7 @@
     display: flex;
     gap: 16px;
     margin: 10px 0 4px;
-    font-size: 12.5px;
+    font-size: var(--v2-text-sm);
   }
   .stmt-section {
     margin-top: 18px;
@@ -222,7 +227,7 @@
   }
   .stmt-note p {
     margin: 6px 0 0;
-    font-size: 13px;
+    font-size: var(--v2-text-md);
   }
   @media (max-width: 768px) {
     .stmt-period .v2-field {

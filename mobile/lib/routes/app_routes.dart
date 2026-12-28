@@ -10,6 +10,12 @@ class AppRoutes {
   static const String orgSelection = '/org-selection';
   static const String orgCreate = '/org-selection/new';
 
+  /// The date a deactivated account goes, and the way back. Signed out.
+  static const String accountDeactivated = '/account-deactivated';
+
+  /// Delete your own account. Needs a session but no org.
+  static const String accountDelete = '/account/delete';
+
   /// The first screen after creating a workspace: import contacts or leads
   /// from a spreadsheet, or skip. The web's `/welcome`. Also where the
   /// dashboard's card sends a workspace that is still empty.
@@ -25,6 +31,7 @@ class AppRoutes {
   static const String deals = '/deals';
   static const String dealDetail = '/deals/:id';
   static const String dealCreate = '/deals/create';
+  static const String dealForecast = '/deals/forecast';
   static const String tickets = '/tickets';
   static const String ticketDetail = '/tickets/:id';
   static const String ticketCreate = '/tickets/create';
@@ -91,6 +98,8 @@ class AppRoutes {
   static const String settingsInboundEmail = '/more/settings/inbound-email';
   static const String settingsTicketApprovals =
       '/more/settings/ticket-approvals';
+  static const String settingsEstimateApprovals =
+      '/more/settings/estimate-approvals';
   static const String settingsApiTokens = '/more/settings/api-tokens';
   static const String settingsWebForms = '/more/settings/web-forms';
 
@@ -140,6 +149,28 @@ class AppRoutes {
 
   static String settingsAutomationRuns(String id) =>
       '/more/settings/automation/$id/runs';
+
+  /// Deleted records. Open to everyone: a member sees what they deleted.
+  static const String settingsRecycleBin = '/more/settings/recycle-bin';
+
+  /// The saves the organization refuses. Admin-only, as automation is.
+  static const String settingsScoringRules = '/more/settings/scoring-rules';
+  static const String settingsScoringRuleNew =
+      '/more/settings/scoring-rules/new';
+  static const String settingsScoringRuleDetail =
+      '/more/settings/scoring-rules/:ruleId';
+  static String settingsScoringRule(String id) =>
+      '/more/settings/scoring-rules/$id';
+
+  static const String settingsValidationRules =
+      '/more/settings/validation-rules';
+  static const String settingsValidationRuleNew =
+      '/more/settings/validation-rules/new';
+  static const String settingsValidationRuleDetail =
+      '/more/settings/validation-rules/:ruleId';
+
+  static String settingsValidationRule(String id) =>
+      '/more/settings/validation-rules/$id';
 
   /// The security audit log. Admin-only to read; the screen says so to a
   /// member.
@@ -213,6 +244,7 @@ class AppRoutes {
   /// The estimate form. Pass the `Deal` it starts from as `extra`, or nothing
   /// for a blank one.
   static const String estimateNew = '/invoices/estimates/new';
+  static const String estimateApprovals = '/invoices/approvals';
   static const String recurring = '/invoices/recurring';
   static const String products = '/invoices/products';
   static const String invoiceTemplates = '/invoices/templates';

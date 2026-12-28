@@ -97,11 +97,17 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(LucideIcons.alertCircle, size: 48, color: Colors.grey[400]),
+              Icon(
+                LucideIcons.alertCircle,
+                size: 48,
+                color: AppColors.textTertiary,
+              ),
               const SizedBox(height: 16),
               Text(
                 'Failed to load dashboard',
-                style: AppTypography.label.copyWith(color: Colors.grey[600]),
+                style: AppTypography.label.copyWith(
+                  color: AppColors.textSecondary,
+                ),
               ),
               const SizedBox(height: 8),
               TextButton(
@@ -125,7 +131,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     // currency it priced these totals in, alongside them.
     final currencyFormat = NumberFormat.compactCurrency(
       symbol: Currency.fromString(data.revenueMetrics.currency).symbol,
-      decimalDigits: 1,
+      decimalDigits: 0,
     );
 
     final dealsOn = ref.watch(moduleOnProvider('deals'));
@@ -552,22 +558,18 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 12),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text('Hot Leads', style: AppTypography.labelSmall),
-              GestureDetector(
-                onTap: () => context.go(AppRoutes.leads),
-                child: Text(
-                  'See All',
-                  style: AppTypography.bodySmall.copyWith(
-                    color: AppColors.primary600,
-                    fontSize: 11,
-                  ),
-                ),
+              _SeeAllButton(
+                label: 'See all leads',
+                onPressed: () => context.go(AppRoutes.leads),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 8),
+        // No gap here: the 44 high "See All" already leaves room under the
+        // heading.
         SizedBox(
           height: 100,
           child: ListView.builder(
@@ -720,6 +722,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 12),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
                 child: Text(
@@ -729,20 +732,15 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              GestureDetector(
-                onTap: () => context.go(AppRoutes.tasks),
-                child: Text(
-                  'See All',
-                  style: AppTypography.bodySmall.copyWith(
-                    color: AppColors.primary600,
-                    fontSize: 11,
-                  ),
-                ),
+              _SeeAllButton(
+                label: 'See all tasks',
+                onPressed: () => context.go(AppRoutes.tasks),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 8),
+        // No gap here: the 44 high "See All" already leaves room under the
+        // heading.
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12),
           child: Container(
@@ -760,7 +758,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                           Icon(
                             LucideIcons.checkCircle,
                             size: 24,
-                            color: Colors.grey[300],
+                            color: AppColors.gray300,
                           ),
                           const SizedBox(height: 6),
                           Text(
@@ -768,6 +766,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                             style: AppTypography.bodySmall.copyWith(
                               color: AppColors.textTertiary,
                             ),
+                          ),
+                          TextButton(
+                            onPressed: () => context.push(AppRoutes.taskCreate),
+                            child: const Text('Plan a follow-up'),
                           ),
                         ],
                       ),
@@ -1001,6 +1003,45 @@ class _UrgentBadge extends StatelessWidget {
   }
 }
 
+/// "See All" beside a section heading on Home. The text stays small, but the
+/// button is at least 44 high so the whole area around it takes the tap, and
+/// a screen reader announces it as a button that says what it opens.
+class _SeeAllButton extends StatelessWidget {
+  const _SeeAllButton({required this.label, required this.onPressed});
+
+  /// What a screen reader says, for example "See all tasks".
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return TextButton(
+      onPressed: onPressed,
+      // The app theme gives a TextButton an infinite minimum width, which a
+      // Row cannot lay out, so the minimum size is set here (as for "All
+      // goals").
+      style: TextButton.styleFrom(
+        minimumSize: const Size(44, 44),
+        // The words sit at the top, level with the heading, and the rest of
+        // the 44 reaches down into the space above the list, so the heading
+        // stays where it was.
+        alignment: Alignment.topCenter,
+        padding: const EdgeInsets.fromLTRB(8, 1, 8, 0),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        foregroundColor: AppColors.primary600,
+      ),
+      child: Text(
+        'See All',
+        semanticsLabel: label,
+        style: AppTypography.bodySmall.copyWith(
+          color: AppColors.primary600,
+          fontSize: 11,
+        ),
+      ),
+    );
+  }
+}
+
 // Task Item
 class _TaskItem extends StatelessWidget {
   final DashboardTask task;
@@ -1210,7 +1251,7 @@ class _DashboardGoalRow extends StatelessWidget {
         if (code == null) return currencyFormat.format(value);
         return NumberFormat.compactCurrency(
           symbol: Currency.symbolFor(code),
-          decimalDigits: 1,
+          decimalDigits: 0,
         ).format(value);
     }
   }
@@ -1224,7 +1265,7 @@ class _DashboardGoalRow extends StatelessWidget {
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
           color: AppColors.surface,
-          border: Border.all(color: Colors.grey.shade200),
+          border: Border.all(color: AppColors.border),
           borderRadius: BorderRadius.circular(8),
         ),
         child: Column(
@@ -1260,14 +1301,14 @@ class _DashboardGoalRow extends StatelessWidget {
               child: LinearProgressIndicator(
                 value: (goal.progressPercent / 100).clamp(0.0, 1.0),
                 minHeight: 6,
-                backgroundColor: Colors.grey.shade200,
+                backgroundColor: AppColors.gray200,
                 valueColor: AlwaysStoppedAnimation(_colour),
               ),
             ),
             const SizedBox(height: 6),
             Text(
               '${_value(goal.progressValue)} of ${_value(goal.targetValue)}',
-              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+              style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
             ),
           ],
         ),
@@ -1276,8 +1317,8 @@ class _DashboardGoalRow extends StatelessWidget {
   }
 }
 
-/// The web home page's "Bring in your contacts" card, in its words: one line,
-/// and the way to the import welcome screen.
+/// The web home page's "Add your first person" card, in its words: one line,
+/// and the way to the welcome screen.
 class _ImportCard extends StatelessWidget {
   const _ImportCard();
 
@@ -1296,12 +1337,13 @@ class _ImportCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            'Bring in your contacts',
+            'Add your first person',
             style: AppTypography.body.copyWith(fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 2),
           Text(
-            'Upload a spreadsheet and your workspace fills up in a minute.',
+            'Someone you spoke to this week is a good start. You can bring in '
+            'a spreadsheet too.',
             style: AppTypography.bodySmall.copyWith(
               color: AppColors.textSecondary,
             ),
@@ -1312,7 +1354,7 @@ class _ImportCard extends StatelessWidget {
               minimumSize: const Size.fromHeight(AppLayout.buttonHeightLarge),
             ),
             onPressed: () => context.push(AppRoutes.importWelcome),
-            child: const Text('Import a spreadsheet'),
+            child: const Text('Add someone'),
           ),
         ],
       ),

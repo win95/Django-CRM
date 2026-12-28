@@ -11,7 +11,7 @@
    * promises and this codebase has both, sometimes behind the same verb on
    * the backend.
    */
-  import { enhance } from '$app/forms';
+  import { enhance } from '#lib/enhance.js';
 
   let {
     action,
@@ -51,7 +51,7 @@
       <input type="hidden" {name} {value} />
     {/each}
     {#if explain}
-      <span class="v2-sub" style="font-size:11.5px">{explain}</span>
+      <span class="v2-sub" style="font-size:var(--v2-text-xs)">{explain}</span>
     {/if}
     <button class="v2-btn v2-btn-sm" type="submit" disabled={busy}>{confirmLabel}</button>
     <button class="v2-btn v2-btn-sm" type="button" disabled={busy} onclick={() => (armed = false)}>

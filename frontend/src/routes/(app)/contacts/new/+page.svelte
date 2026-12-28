@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ConsentSelect from '#lib/v2/components/ConsentSelect.svelte';
   import { resolve } from '$app/paths';
   /**
    * Adding a person.
@@ -12,9 +13,11 @@
    * arrives with the account already chosen.
    */
   import { tick, untrack } from 'svelte';
-  import { enhance } from '$app/forms';
+  import { enhance } from '#lib/enhance.js';
+  import { beginSubmit } from '#lib/v2/submission.js';
   import RecordFieldInputs from '#lib/v2/components/RecordFieldInputs.svelte';
   import PageHeader from '#lib/v2/components/PageHeader.svelte';
+  import MoreDetails from '#lib/v2/components/MoreDetails.svelte';
   import DuplicateNotice from '#lib/v2/components/DuplicateNotice.svelte';
   import { ChevronRight, TriangleAlert } from '@lucide/svelte';
   import type { PageProps, SubmitFunction } from './$types';
@@ -35,11 +38,14 @@
       account: data.defaults.account ?? '',
       assigned_to: '',
       do_not_call: false,
+      marketing_consent: '',
       ...(result?.values ?? {})
     }))
   );
   let touched = $state<Record<string, boolean>>({});
   let submitted = $state(false);
+
+  const submission = $state({ busy: false });
 
   let errors = $derived.by(() => {
     const e: Record<string, string> = {};
@@ -68,7 +74,9 @@
       await tick();
       const first: HTMLElement | null = document.querySelector('[aria-invalid="true"]');
       first?.focus();
+      return;
     }
+    return beginSubmit(submission, cancel);
   };
 
   let chosenAccount = $derived(data.accounts.find((a) => a.id === form.account) ?? null);
@@ -81,7 +89,7 @@
     <span>New</span>
   {/snippet}
   {#snippet sub()}
-    A person at an account. Everything optional can wait until they exist.
+    A first and a last name is enough. The rest can wait.
   {/snippet}
 </PageHeader>
 
@@ -180,37 +188,38 @@
       </div>
     </div>
 
-    <div class="pair">
-      <div class="v2-field">
-        <label for="f-title">Job title</label>
-        <input id="f-title" name="title" class="v2-input" bind:value={form.title} />
-      </div>
-      <div class="v2-field">
-        <label for="f-dept">Department</label>
-        <input id="f-dept" name="department" class="v2-input" bind:value={form.department} />
-      </div>
+    <div class="v2-field">
+      <label for="f-account">Account</label>
+      <select id="f-account" name="account" class="v2-input" bind:value={form.account}>
+        <option value="">Not linked</option>
+        {#each data.accounts as a (a.id)}
+          <option value={a.id}>{a.name}</option>
+        {/each}
+      </select>
+      {#if chosenAccount}
+        <p class="v2-hint">Also adds them to {chosenAccount.name}'s people.</p>
+      {:else if data.account_total > data.accounts.length}
+        <p class="v2-hint">
+          Showing <span class="v2-num">{data.accounts.length}</span> of
+          <span class="v2-num">{data.account_total}</span> accounts.
+        </p>
+      {:else}
+        <p class="v2-hint">Can be left empty and set later.</p>
+      {/if}
     </div>
 
-    <div class="pair">
-      <div class="v2-field">
-        <label for="f-account">Account</label>
-        <select id="f-account" name="account" class="v2-input" bind:value={form.account}>
-          <option value="">Not linked</option>
-          {#each data.accounts as a (a.id)}
-            <option value={a.id}>{a.name}</option>
-          {/each}
-        </select>
-        {#if chosenAccount}
-          <p class="v2-hint">Also adds them to {chosenAccount.name}'s people.</p>
-        {:else if data.account_total > data.accounts.length}
-          <p class="v2-hint">
-            Showing <span class="v2-num">{data.accounts.length}</span> of
-            <span class="v2-num">{data.account_total}</span> accounts.
-          </p>
-        {:else}
-          <p class="v2-hint">Can be left empty and set later.</p>
-        {/if}
+    <MoreDetails problem={Boolean(result?.error)}>
+      <div class="pair">
+        <div class="v2-field">
+          <label for="f-title">Job title</label>
+          <input id="f-title" name="title" class="v2-input" bind:value={form.title} />
+        </div>
+        <div class="v2-field">
+          <label for="f-dept">Department</label>
+          <input id="f-dept" name="department" class="v2-input" bind:value={form.department} />
+        </div>
       </div>
+
       <div class="v2-field">
         <label for="f-owner">Owner</label>
         <select id="f-owner" name="assigned_to" class="v2-input" bind:value={form.assigned_to}>
@@ -220,24 +229,26 @@
           {/each}
         </select>
       </div>
-    </div>
 
-    <div class="v2-field">
-      <label for="f-org">Company typed in</label>
-      <input id="f-org" name="organization" class="v2-input" bind:value={form.organization} />
-      <p class="v2-hint">
-        Only needed when there is no account to link, an imported record, or a company nobody has
-        created yet.
-      </p>
-    </div>
+      <div class="v2-field">
+        <label for="f-org">Company typed in</label>
+        <input id="f-org" name="organization" class="v2-input" bind:value={form.organization} />
+        <p class="v2-hint">
+          Only needed when there is no account to link, an imported record, or a company nobody has
+          created yet.
+        </p>
+      </div>
 
-    <label class="flag">
-      <input type="checkbox" name="do_not_call" bind:checked={form.do_not_call} />
-      <span>
-        <strong>Do not call</strong>
-        <span class="v2-sub">Tick if they have already asked not to be phoned.</span>
-      </span>
-    </label>
+      <ConsentSelect bind:value={form.marketing_consent} />
+
+      <label class="flag">
+        <input type="checkbox" name="do_not_call" bind:checked={form.do_not_call} />
+        <span>
+          <strong>Do not call</strong>
+          <span class="v2-sub">Tick if they have already asked not to be phoned.</span>
+        </span>
+      </label>
+    </MoreDetails>
 
     <RecordFieldInputs
       fields={data.customFields ?? []}
@@ -257,7 +268,9 @@
     />
 
     <div class="actions">
-      <button class="v2-btn v2-btn-primary" type="submit">Create contact</button>
+      <button class="v2-btn v2-btn-primary" type="submit" disabled={submission.busy}>
+        Create contact
+      </button>
       <a class="v2-btn" href={resolve('contacts')}>Cancel</a>
     </div>
   </form>
@@ -273,7 +286,7 @@
     display: flex;
     gap: 9px;
     align-items: flex-start;
-    font-size: 13px;
+    font-size: var(--v2-text-md);
     margin: 4px 0 18px;
   }
   .flag span {
@@ -281,7 +294,7 @@
   }
   .flag .v2-sub {
     display: block;
-    font-size: 11.5px;
+    font-size: var(--v2-text-xs);
     margin-top: 2px;
   }
   .actions {
@@ -289,7 +302,6 @@
     align-items: center;
     gap: 9px;
     margin-top: 22px;
-    padding-bottom: 40px;
   }
   @media (max-width: 720px) {
     .pair {

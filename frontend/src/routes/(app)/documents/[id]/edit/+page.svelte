@@ -2,7 +2,7 @@
   import { resolve } from '$app/paths';
   import { untrack, tick } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
-  import { enhance } from '$app/forms';
+  import { enhance } from '#lib/enhance.js';
   import PageHeader from '#lib/v2/components/PageHeader.svelte';
   import NextAction from '#lib/v2/components/NextAction.svelte';
   import { TriangleAlert, Users, Lock } from '@lucide/svelte';
@@ -276,24 +276,26 @@
           class="v2-btn"
           type="button"
           style="color:var(--v2-rust)"
-          onclick={() => (confirmingDelete = true)}>Delete this document</button
+          onclick={() => (confirmingDelete = true)}
         >
-        <p class="v2-sub" style="font-size:12px;margin-top:8px">
+          Delete this document
+        </button>
+        <p class="v2-sub" style="font-size:var(--v2-text-sm);margin-top:8px">
           Archiving keeps the document and its history; delete removes it for everyone who could
           open it. Delete only when it was uploaded by mistake.
         </p>
       {:else}
         <form method="POST" action="?/delete" use:enhance>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-            <span class="v2-sub" style="font-size:13px"
-              >Delete “{data.document.title}” for good?</span
-            >
-            <button class="v2-btn v2-btn-primary" type="submit" style="background:var(--v2-rust)"
-              >Yes, delete</button
-            >
-            <button class="v2-btn" type="button" onclick={() => (confirmingDelete = false)}
-              >Keep it</button
-            >
+            <span class="v2-sub" style="font-size:var(--v2-text-md)">
+              Delete “{data.document.title}” for good?
+            </span>
+            <button class="v2-btn v2-btn-primary" type="submit" style="background:var(--v2-rust)">
+              Yes, delete
+            </button>
+            <button class="v2-btn" type="button" onclick={() => (confirmingDelete = false)}>
+              Keep it
+            </button>
           </div>
         </form>
       {/if}
@@ -304,7 +306,7 @@
 <style>
   .share {
     border: 1px solid var(--v2-line-soft);
-    border-radius: 8px;
+    border-radius: 6px;
     padding: 14px 16px;
   }
   .share legend {
@@ -321,7 +323,7 @@
     display: flex;
     align-items: center;
     gap: 4px;
-    font-size: 12px;
+    font-size: var(--v2-text-sm);
     font-weight: 600;
     color: var(--v2-slate);
     margin: 12px 0 6px;
@@ -338,9 +340,10 @@
   }
   .share-opt {
     display: flex;
+    min-height: var(--v2-tap);
     align-items: center;
     gap: 8px;
-    font-size: 13.5px;
+    font-size: var(--v2-text-md);
     cursor: pointer;
   }
   .share-opt input {
@@ -348,7 +351,7 @@
   }
   .v2-file-static {
     font-family: var(--v2-mono);
-    font-size: 12px;
+    font-size: var(--v2-text-sm);
     color: var(--v2-slate);
     margin: 0;
   }

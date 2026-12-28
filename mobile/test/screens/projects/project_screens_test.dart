@@ -180,6 +180,10 @@ void main() {
           builder: (_, s) =>
               Text('new task on ${s.uri.queryParameters['project']}'),
         ),
+        GoRoute(
+          path: '/timesheet/report',
+          builder: (_, _) => const Text('time report'),
+        ),
       ],
     );
     await tester.pumpWidget(
@@ -243,6 +247,117 @@ void main() {
       final last = server.sent('GET', ApiConfig.projects).last;
       expect(last.url.queryParameters['status'], 'on_hold');
       expect(last.url.queryParameters['limit'], '50');
+    });
+
+    group('by person', () {
+      setUp(() {
+        server.routes['GET ${_path(ApiConfig.accounts)}'] = (_) => _json({
+          'active_accounts': {
+            'open_accounts': [
+              {'id': 'a1', 'name': 'Northwind'},
+            ],
+          },
+        });
+        server.routes['GET ${_path(ApiConfig.teamsAndUsers)}'] = (_) => _json({
+          'teams': [],
+          'profiles': [
+            {
+              'id': 'pr1',
+              'user_details': {'name': 'Ada Lovelace', 'email': 'ada@x.io'},
+              'role': 'USER',
+              'is_active': true,
+            },
+            {
+              'id': 'pr2',
+              'user_details': {'name': '', 'email': 'grace@x.io'},
+              'role': 'USER',
+              'is_active': true,
+            },
+          ],
+        });
+      });
+
+      Map<String, String> lastQuery() =>
+          server.sent('GET', ApiConfig.projects).last.url.queryParameters;
+
+      Future<void> choose(WidgetTester tester, String chip, String row) async {
+        await tester.tap(find.widgetWithText(TextButton, chip));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(ListTile, row));
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('picking someone sends assigned_to and names them, and '
+          'clearing leaves it out', (tester) async {
+        await pump(tester, const ProjectsListScreen());
+        expect(lastQuery().containsKey('assigned_to'), isFalse);
+
+        await choose(tester, 'Any person', 'Ada Lovelace');
+        expect(lastQuery()['assigned_to'], 'pr1');
+        expect(find.widgetWithText(TextButton, 'Ada Lovelace'), findsOneWidget);
+        expect(find.text('Any person'), findsNothing);
+
+        await tester.tap(find.byTooltip('Any person'));
+        await tester.pumpAndSettle();
+        expect(lastQuery().containsKey('assigned_to'), isFalse);
+        expect(find.widgetWithText(TextButton, 'Any person'), findsOneWidget);
+        expect(find.byTooltip('Any person'), findsNothing);
+      });
+
+      testWidgets('someone with no name is listed by their email', (
+        tester,
+      ) async {
+        await pump(tester, const ProjectsListScreen());
+
+        await choose(tester, 'Any person', 'grace');
+
+        expect(lastQuery()['assigned_to'], 'pr2');
+        expect(find.widgetWithText(TextButton, 'grace'), findsOneWidget);
+      });
+
+      testWidgets('it combines with search, status and account, and each '
+          'clears alone', (tester) async {
+        await pump(tester, const ProjectsListScreen());
+
+        await tester.enterText(find.byType(TextField), 'site');
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('On hold'));
+        await tester.pumpAndSettle();
+        await choose(tester, 'Any account', 'Northwind');
+        await choose(tester, 'Any person', 'Ada Lovelace');
+
+        final others = {'search': 'site', 'status': 'on_hold'};
+        final page = {'limit': '50', 'offset': '0'};
+        expect(lastQuery(), {
+          ...others,
+          'account': 'a1',
+          'assigned_to': 'pr1',
+          ...page,
+        });
+
+        await tester.tap(find.byTooltip('Any account'));
+        await tester.pumpAndSettle();
+        expect(lastQuery(), {...others, 'assigned_to': 'pr1', ...page});
+
+        await tester.tap(find.byTooltip('Any person'));
+        await tester.pumpAndSettle();
+        expect(lastQuery(), {...others, ...page});
+      });
+
+      testWidgets('closing the sheet changes nothing', (tester) async {
+        await pump(tester, const ProjectsListScreen());
+        final before = server.sent('GET', ApiConfig.projects).length;
+
+        await tester.tap(find.text('Any person'));
+        await tester.pumpAndSettle();
+        expect(find.text('Filter by person'), findsOneWidget);
+        await tester.tapAt(const Offset(20, 20));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Filter by person'), findsNothing);
+        expect(server.sent('GET', ApiConfig.projects), hasLength(before));
+      });
     });
 
     testWidgets('a row opens its project', (tester) async {
@@ -380,7 +495,7 @@ void main() {
 
         await tester.tap(find.text('Bill time'));
         await tester.pumpAndSettle();
-        expect(find.text('3 entries, 4.5h, worth €450.00'), findsOneWidget);
+        expect(find.text('3 entries, 4h 30m, worth €450.00'), findsOneWidget);
         expect(
           server
               .sent('GET', ApiConfig.projectUnbilled(_pid, 'x'))
@@ -1500,6 +1615,91 @@ void main() {
 
       expect(find.widgetWithText(ChoiceChip, 'Project'), findsNothing);
       expect(find.widgetWithText(ChoiceChip, 'Account'), findsOneWidget);
+    });
+
+    testWidgets(
+      'names the project it is narrowed to, sends it, and clears back to every '
+      'project',
+      (tester) async {
+        final reportUrl = ApiConfig.timeReport(start: '', end: '', groupBy: '');
+        server.routes['GET ${_path(reportUrl)}'] = (_) => _json({
+          'start': '2026-10-01',
+          'end': '2026-10-30',
+          'group_by': 'agent',
+          'rows': <Map<String, dynamic>>[],
+          'totals': <String, dynamic>{},
+          'currencies': <String>[],
+        });
+        await pump(tester, const TimeReportScreen());
+
+        final container = ProviderScope.containerOf(
+          tester.element(find.byType(TimeReportScreen)),
+        );
+        container
+            .read(timeReportFiltersProvider.notifier)
+            .setProject(_pid, 'Website rebuild');
+        await tester.pumpAndSettle();
+
+        expect(find.text('Website rebuild'), findsOneWidget);
+        expect(
+          server.sent('GET', reportUrl).last.url.queryParameters['project'],
+          _pid,
+        );
+
+        await tester.tap(find.byTooltip('Show every project'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Website rebuild'), findsNothing);
+        expect(
+          server
+              .sent('GET', reportUrl)
+              .last
+              .url
+              .queryParameters
+              .containsKey('project'),
+          isFalse,
+        );
+      },
+    );
+
+    testWidgets('the Time tab links to the report for that project', (
+      tester,
+    ) async {
+      await pump(tester, const ProjectDetailScreen(projectId: _pid));
+
+      await openTab(tester, 'Time');
+      await tester.tap(find.text('Who logged it'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('time report'), findsOneWidget);
+      final filters = ProviderScope.containerOf(
+        tester.element(find.text('time report')),
+      ).read(timeReportFiltersProvider);
+      expect(filters.projectId, _pid);
+      expect(filters.projectName, 'Website rebuild');
+    });
+
+    testWidgets('opening the report from the timesheet shows every project', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        const TimesheetScreen(),
+        overrides: [timesheetProvider.overrideWith(_FakeTimesheet.new)],
+      );
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(TimesheetScreen)),
+      );
+      container
+          .read(timeReportFiltersProvider.notifier)
+          .setProject(_pid, 'Website rebuild');
+
+      await tester.tap(find.byTooltip('Time report'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('time report'), findsOneWidget);
+      expect(container.read(timeReportFiltersProvider).projectId, isNull);
     });
   });
 

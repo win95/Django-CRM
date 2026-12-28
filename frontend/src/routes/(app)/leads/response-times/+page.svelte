@@ -13,6 +13,9 @@
 
   let plural = $derived(t(data.org?.terminology, 'lead.plural', 'Leads'));
 
+  const view = (days: number, business: boolean) =>
+    asInternalPath(`/leads/response-times?days=${days}${business ? '&hours=business' : ''}`);
+
   const share = (row: { answered: number }, n: number) => (row.answered ? `${n}%` : '—');
 </script>
 
@@ -29,12 +32,30 @@
   {/snippet}
   {#snippet actions()}
     <a class="v2-btn" href={resolve('leads/outcomes')}><Trophy />Outcomes</a>
+    {#if data.businessTimezone}
+      <nav class="periods" aria-label="Hours counted">
+        <a
+          href={resolve(view(data.days, false))}
+          aria-current={data.businessHours ? undefined : 'page'}
+        >
+          All hours
+        </a>
+        <a
+          href={resolve(view(data.days, true))}
+          aria-current={data.businessHours ? 'page' : undefined}
+        >
+          Business hours
+        </a>
+      </nav>
+    {/if}
     <nav class="periods" aria-label="Period">
       {#each data.periods as n (n)}
         <a
-          href={resolve(asInternalPath(`/leads/response-times?days=${n}`))}
-          aria-current={n === data.days ? 'page' : undefined}>{n} days</a
+          href={resolve(view(n, data.businessHours))}
+          aria-current={n === data.days ? 'page' : undefined}
         >
+          {n} days
+        </a>
       {/each}
     </nav>
   {/snippet}
@@ -79,8 +100,10 @@
                       asInternalPath(
                         `/leads?unanswered=true&assigned_to=${encodeURIComponent(row.profile)}`
                       )
-                    )}>{row.unanswered_now}</a
+                    )}
                   >
+                    {row.unanswered_now}
+                  </a>
                 {:else}
                   {row.unanswered_now}
                 {/if}
@@ -96,11 +119,22 @@
     <p>
       A lead's response time runs from when it was created to the first outgoing call, meeting,
       email, WhatsApp or text logged on it, and counts for whoever logged that. A call nobody
-      answered still counts. Times run on the clock, nights and weekends included.
+      answered still counts.
+      {#if data.businessHours}
+        Only your business hours count, in the {data.businessTimezone} time zone, so a reply while you
+        are closed took no time.
+        {#if data.isAdmin}
+          <a href={resolve('settings/business-hours')}>Change business hours</a>
+        {/if}
+      {:else}
+        Times run on the clock, nights and weekends included.
+      {/if}
     </p>
     <p>
       Waiting now is the {plural.toLowerCase()} assigned to them that are still waiting for a first reply.
-      {data.isAdmin ? '' : 'You see your own row; an admin sees everyone’s.'}
+      {data.isAdmin
+        ? ''
+        : 'You see your own row; a manager sees their teams’, and an admin everyone’s.'}
     </p>
   </div>
 </div>
@@ -109,14 +143,15 @@
   .periods {
     display: inline-flex;
     border: 1px solid var(--v2-line);
-    border-radius: 7px;
+    border-radius: 6px;
     overflow: hidden;
   }
   .periods a {
+    min-height: calc(var(--v2-tap) - 2px);
     display: inline-flex;
     align-items: center;
     padding: 6px 12px;
-    font-size: 12.5px;
+    font-size: var(--v2-text-sm);
     color: var(--v2-slate);
     background: var(--v2-card);
     text-decoration: none;
@@ -130,6 +165,7 @@
     font-weight: 600;
   }
   .waiting {
+    min-width: var(--v2-tap);
     color: var(--v2-rust);
     font-weight: 600;
   }
@@ -140,11 +176,14 @@
   }
   .notes p {
     margin: 0 0 8px;
-    font-size: 12px;
+    font-size: var(--v2-text-sm);
     line-height: 1.55;
     color: var(--v2-slate);
   }
-  @media (max-width: 767px) {
+  .notes a {
+    text-decoration: underline;
+  }
+  @media (max-width: 768px) {
     .periods a {
       min-height: 44px;
       padding: 8px 14px;

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { enhance } from '$app/forms';
+  import { enhance } from '#lib/enhance.js';
   import { resolve } from '$app/paths';
   import { asInternalPath } from '#lib/utils/paths.js';
   import PageHeader from '#lib/v2/components/PageHeader.svelte';
@@ -53,9 +53,9 @@
           : 'Custom objects could not be loaded. Try again.'}
       </p>
       <p class="o-plan-actions">
-        <a class="v2-btn" href={resolve(asInternalPath(`/objects/${def.key}`))}
-          >Back to {def.label_plural}</a
-        >
+        <a class="v2-btn" href={resolve(asInternalPath(`/objects/${def.key}`))}>
+          Back to {def.label_plural}
+        </a>
         {#if data.customObjects && plansHref}
           <a class="v2-btn" href={resolve(asInternalPath(plansHref))}>See plans</a>
         {/if}
@@ -131,6 +131,5 @@
     align-items: center;
     gap: 9px;
     margin-top: 22px;
-    padding-bottom: 40px;
   }
 </style>

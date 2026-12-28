@@ -32,8 +32,10 @@
               href={resolve(asInternalPath(f.href))}
               target="_blank"
               rel="noreferrer noopener"
-              data-sveltekit-reload>{f.name}</a
+              data-sveltekit-reload
             >
+              {f.name}
+            </a>
           {:else}
             <span class="fl-name">{f.name}</span>
           {/if}
@@ -56,7 +58,7 @@
     gap: 9px;
     padding: 8px 0;
     border-bottom: 1px solid var(--v2-line-soft);
-    min-height: 44px;
+    min-height: var(--v2-tap);
   }
   .fl-row:last-child {
     border-bottom: 0;
@@ -69,7 +71,10 @@
     gap: 4px 10px;
   }
   .fl-name {
-    font-size: 13px;
+    display: inline-block;
+    padding-block: 8px;
+    margin-block: -6px;
+    font-size: var(--v2-text-md);
     font-weight: 550;
     color: var(--v2-ink);
     text-decoration: none;
@@ -79,10 +84,10 @@
     text-decoration: underline;
   }
   .fl-meta {
-    font-size: 11.5px;
+    font-size: var(--v2-text-xs);
   }
   .fl-empty {
-    font-size: 12.5px;
+    font-size: var(--v2-text-sm);
     margin: 0;
   }
 </style>

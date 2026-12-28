@@ -29,7 +29,7 @@
    * strips the key from the request body before the serializer sees it, so an
    * edit that offered it would report success and change nothing.
    */
-  import { enhance } from '$app/forms';
+  import { enhance } from '#lib/enhance.js';
   import PageHeader from '#lib/v2/components/PageHeader.svelte';
   import SettingsCrumb from '#lib/v2/components/SettingsCrumb.svelte';
   import EmptyState from '#lib/v2/components/EmptyState.svelte';
@@ -78,6 +78,9 @@
   let deadCount = $derived(deadPolicyCount(policies));
   let unheard = $derived(breachesGoingNowhere(policies));
 
+  // What a new policy starts with. An existing one keeps what it has.
+  const DEFAULT_WARN_MINUTES = 30;
+
   // `null` when the panel is closed, `'new'` when adding, or the policy
   // object when editing that row. One panel, two modes, so two rows can
   // never be open for edit at once.
@@ -96,6 +99,7 @@
   let firstResponseHours: number | string = $state('');
   let resolutionHours: number | string = $state('');
   let nextResponseHours: number | string = $state('');
+  let warnMinutes: number | string = $state('');
   // Tracked so the hour placeholders follow the priority select on a create,
   // where the built-in default changes as you pick.
   let formPriority = $state('Urgent');
@@ -125,6 +129,7 @@
     firstResponseHours = '';
     resolutionHours = '';
     nextResponseHours = '';
+    warnMinutes = DEFAULT_WARN_MINUTES;
   }
 
   function openEdit(p: EscalationPolicyRow) {
@@ -142,6 +147,7 @@
     // field `readValues` reads, and an input missing from the form reads as ''
     // and clears the override.
     nextResponseHours = p.next_response_hours ?? '';
+    warnMinutes = p.warn_minutes ?? '';
   }
 
   /**
@@ -224,7 +230,7 @@
                 {/each}
               </select>
             {:else}
-              <div style="font-size:13px">{current.priority}</div>
+              <div style="font-size:var(--v2-text-md)">{current.priority}</div>
               <p class="v2-hint">Fixed after creation. One policy per priority.</p>
             {/if}
           </div>
@@ -290,6 +296,26 @@
             <p class="v2-hint">
               Applies to tickets opened from now on, and to any ticket moved to this priority.
               Tickets already open keep the target they were given.
+            </p>
+          </div>
+
+          <div class="v2-field">
+            <label for="e-warn">Warn before a deadline (minutes)</label>
+            <input
+              id="e-warn"
+              class="v2-input"
+              name="warn_minutes"
+              type="number"
+              inputmode="numeric"
+              min="5"
+              max="1440"
+              placeholder="No warning"
+              bind:value={warnMinutes}
+            />
+            <p class="v2-hint">
+              Tells whoever the ticket is assigned to, or the admins when it is nobody's, in the app
+              and on their phone. Counted in business hours, once per deadline. Leave blank for no
+              warning.
             </p>
           </div>
 
@@ -472,10 +498,10 @@
         <div class="v2-escalation-banner">
           <BellOff size={17} style="color:var(--v2-clay);flex:none;margin-top:1px" />
           <div>
-            <div style="font-weight:600;font-size:13px">
+            <div style="font-weight:600;font-size:var(--v2-text-md)">
               <span class="v2-num">{count(unheard)}</span> breaches in the last 30 days told nobody
             </div>
-            <p class="v2-sub" style="font-size:12px;margin:4px 0 0">
+            <p class="v2-sub" style="font-size:var(--v2-text-sm);margin:4px 0 0">
               {deadCount === 0
                 ? 'Some halves of these policies resolve to no recipient.'
                 : `${deadCount} of ${policies.length} policies do nothing at all when a ticket breaches.`}
@@ -489,19 +515,21 @@
         {#each policies as p (p.id)}
           {@const first = escalationOutcome(p, 'first_response')}
           {@const res = escalationOutcome(p, 'resolution')}
-          <div class="v2-card" style="padding:15px 16px;opacity:{p.is_active ? 1 : 0.62}">
+          <div class="v2-card" style="padding:15px 16px" class:v2-off={!p.is_active}>
             <div
-              style="display:flex;gap:9px;align-items:center;margin-bottom:12px;justify-content:space-between"
+              style="display:flex;flex-wrap:wrap;gap:9px;align-items:center;margin-bottom:12px;justify-content:space-between"
             >
-              <div style="display:flex;gap:9px;align-items:center;flex-wrap:wrap">
+              <div style="display:flex;flex:1 1 220px;gap:9px;align-items:center;flex-wrap:wrap">
                 <Pill tone={PRIORITY_TONE[p.priority]}>{p.priority}</Pill>
                 {#if !p.is_active}<Pill tone="slate">Off</Pill>{/if}
                 <!-- The promise itself. Naming the source of each number means
                      "4h" never reads as a deliberate choice when it is just the
                      built-in default nobody has changed. -->
-                <span class="v2-sub" style="font-size:11.5px">
+                <span class="v2-sub" style="font-size:var(--v2-text-xs)">
                   {targetLabel(p, 'first_response')} reply · {targetLabel(p, 'next_response')} next reply
-                  · {targetLabel(p, 'resolution')} resolve
+                  · {targetLabel(p, 'resolution')} resolve{p.warn_minutes
+                    ? ` · warns ${p.warn_minutes} min before`
+                    : ''}
                 </span>
               </div>
 
@@ -538,7 +566,9 @@
             <div class="v2-escalation-halves">
               {#each [{ label: 'Missed first response', note: teamIgnoredNote(p, 'first_response'), o: first, n: p.breaches_last_30d.first_response }, { label: 'Missed resolution', note: teamIgnoredNote(p, 'resolution'), o: res, n: p.breaches_last_30d.resolution }] as half (half.label)}
                 <div class="v2-escalation-half">
-                  <div class="v2-label" style="font-size:10px;margin-bottom:5px">{half.label}</div>
+                  <div class="v2-label" style="font-size:var(--v2-text-xs);margin-bottom:5px">
+                    {half.label}
+                  </div>
                   <div style="display:flex;gap:7px;align-items:flex-start">
                     {#if half.o.dead}
                       <TriangleAlert
@@ -546,7 +576,11 @@
                         style="color:var(--v2-clay);flex:none;margin-top:2px"
                       />
                     {/if}
-                    <span style="font-size:13px;{half.o.dead ? 'color:var(--v2-slate)' : ''}">
+                    <span
+                      style="font-size:var(--v2-text-md);{half.o.dead
+                        ? 'color:var(--v2-slate)'
+                        : ''}"
+                    >
                       {half.o.text}
                     </span>
                   </div>
@@ -556,11 +590,11 @@
                          A team set on this policy does nothing on this half, and
                          the outcome sentence alone cannot say so without naming
                          a team the half does not use. -->
-                    <div class="v2-sub" style="font-size:11.5px;margin-top:4px">
+                    <div class="v2-sub" style="font-size:var(--v2-text-xs);margin-top:4px">
                       {half.note}
                     </div>
                   {/if}
-                  <div class="v2-sub" style="font-size:11.5px;margin-top:6px">
+                  <div class="v2-sub" style="font-size:var(--v2-text-xs);margin-top:6px">
                     <span class="v2-num">{count(half.n)}</span>
                     in the last 30 days{half.o.dead && half.n > 0 ? ', none of them acted on' : ''}
                   </div>
@@ -576,7 +610,7 @@
              so a priority with no policy contributes no row and no number
              anywhere, and its breaches escalate to nobody with nothing on the
              page saying so. -->
-        <p class="v2-sub" style="font-size:11.5px;margin-top:16px;max-width:64ch">
+        <p class="v2-sub" style="font-size:var(--v2-text-xs);margin-top:16px;max-width:64ch">
           {joinWithAnd(availablePriorities)}
           {availablePriorities.length === 1 ? 'has' : 'have'} no policy, so breaches at
           {availablePriorities.length === 1 ? 'that priority' : 'those priorities'} escalate to nobody
@@ -584,7 +618,7 @@
         </p>
       {/if}
 
-      <p class="v2-sub" style="font-size:11.5px;margin-top:16px;max-width:64ch">
+      <p class="v2-sub" style="font-size:var(--v2-text-xs);margin-top:16px;max-width:64ch">
         First response and resolution targets are measured on
         <a href={resolve('settings/business-hours')} style="color:inherit">business hours</a>, so a
         breach counts working time only, and time spent waiting on the customer does not count at

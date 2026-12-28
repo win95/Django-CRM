@@ -21,12 +21,9 @@
    *      dead prefix defensively, because rows written before the fix are
    *      still in the database.
    *
-   *   2. ONLY TWO VERBS ARE EVER PRODUCED, `case.mentioned` and
-   *      `case.commented`. v1's panel carries labels for five more that
-   *      nothing dispatches, which reads as a rich notification system and is
-   *      one comment hook. Anything unrecognised is rendered as a plain,
-   *      readable sentence rather than falling through to a raw dotted
-   *      identifier, because a new producer will ship before its copy does.
+   *   2. A NEW PRODUCER SHIPS BEFORE ITS COPY DOES. Anything unrecognised is
+   *      rendered as a plain, readable sentence rather than falling through to
+   *      a raw dotted identifier.
    *
    * `data.comment_excerpt` is somebody's comment body, truncated server-side.
    * It is interpolated as text and never as markup.
@@ -56,7 +53,9 @@
     UserPlus,
     Clock,
     House,
-    Armchair
+    ListTodo,
+    Armchair,
+    ShieldCheck
   } from '@lucide/svelte';
   import type { PageData, PageProps } from './$types';
 
@@ -76,6 +75,9 @@
   let visible = $derived(filter === 'unread' ? unread : rows);
 
   const ICON: Record<string, typeof Bell> = {
+    'case.assigned': UserPlus,
+    'case.due_soon': Clock,
+    'case.overdue': TriangleAlert,
     'case.mentioned': AtSign,
     'case.commented': MessageSquare,
     'support.replied': LifeBuoy,
@@ -88,6 +90,10 @@
     'project.retainer_invoice': FileText,
     'estimate.accepted': FileCheck,
     'estimate.declined': FileX,
+    'estimate.approval_requested': ShieldCheck,
+    'estimate.approval_approved': FileCheck,
+    'estimate.approval_rejected': FileX,
+    'task.assigned': ListTodo,
     'lead.assigned': UserPlus,
     'lead.created': UserPlus,
     'lead.enquired': MessageSquare,
@@ -110,7 +116,9 @@
   }
 
   /* The wording of the push, so the bell and the phone say the same thing. */
-  const LEAD_COPY: Record<string, [string, string]> = {
+  const NAMED_COPY: Record<string, [string, string]> = {
+    'task.assigned': ['New task assigned: ', ''],
+    'case.assigned': ['New ticket assigned: ', ''],
     'lead.assigned': ['New lead assigned: ', ''],
     'lead.created': ['New lead: ', ''],
     'lead.enquired': ['', ' enquired again'],
@@ -119,8 +127,15 @@
     'education.seat_open': ['A seat opened in ', '']
   };
 
-  function leadCopy(n: Row) {
-    return LEAD_COPY[n.verb] ?? null;
+  const DEADLINE_COPY: Record<string, [string, string]> = {
+    'case.due_soon': ['Reply due soon: ', 'Due to be resolved soon: '],
+    'case.overdue': ['Overdue for a reply: ', 'Overdue to be resolved: ']
+  };
+
+  function namedCopy(n: Row): [string, string] | null {
+    const deadline = DEADLINE_COPY[n.verb];
+    if (deadline) return [deadline[n.data?.deadline === 'resolution' ? 1 : 0], ''];
+    return NAMED_COPY[n.verb] ?? null;
   }
 
   function entityLabel(n: Row) {
@@ -230,7 +245,7 @@
         {#each visible as n (n.id)}
           {@const Icon = ICON[n.verb] ?? Bell}
           {@const auto = notificationText(n, data.org?.timezone ?? 'UTC')}
-          {@const copy = leadCopy(n)}
+          {@const copy = namedCopy(n)}
           <li class="row" class:read={n.read_at !== null}>
             <span class="mark" aria-hidden="true">
               {#if n.read_at === null}<i class="dot"></i>{/if}
@@ -244,8 +259,12 @@
                   {@const [before, after] = copy}
                   {before}{#if n.resolved_link}<a
                       href={resolve(asInternalPath(n.resolved_link))}
-                      onclick={() => markRead(n)}>{entityLabel(n)}</a
-                    >{:else}<span class="entity">{entityLabel(n)}</span>{/if}{leadSource(n)}{after}
+                      onclick={() => markRead(n)}
+                    >
+                      {entityLabel(n)}
+                    </a>{:else}<span class="entity">{entityLabel(n)}</span>{/if}{leadSource(
+                    n
+                  )}{after}
                 {:else}
                   {#if isSupportNotification(n)}
                     <b class="system">BottleCRM Support</b>
@@ -260,8 +279,10 @@
                       <a
                         class="auto-text"
                         href={resolve(asInternalPath(n.resolved_link))}
-                        onclick={() => markRead(n)}>{auto?.text ?? AUTOMATION_FALLBACK}</a
+                        onclick={() => markRead(n)}
                       >
+                        {auto?.text ?? AUTOMATION_FALLBACK}
+                      </a>
                     {:else}
                       <span class="auto-text">{auto?.text ?? AUTOMATION_FALLBACK}</span>
                     {/if}
@@ -272,9 +293,12 @@
                     <!-- the sentence above carries the link -->
                   {:else if n.entity_name}
                     {#if n.resolved_link}
-                      <a href={resolve(asInternalPath(n.resolved_link))} onclick={() => markRead(n)}
-                        >{n.entity_name}</a
+                      <a
+                        href={resolve(asInternalPath(n.resolved_link))}
+                        onclick={() => markRead(n)}
                       >
+                        {n.entity_name}
+                      </a>
                     {:else}
                       <span class="entity">{n.entity_name}</span>
                     {/if}
@@ -310,7 +334,11 @@
             </div>
 
             {#if n.read_at === null}
-              <button class="v2-btn v2-btn-sm read-btn" type="button" onclick={() => markRead(n)}>
+              <button
+                class="v2-btn v2-btn-sm v2-btn-quiet read-btn"
+                type="button"
+                onclick={() => markRead(n)}
+              >
                 Mark read
               </button>
             {/if}
@@ -346,7 +374,7 @@
     grid-template-columns: 14px 22px 1fr auto;
     gap: 10px;
     align-items: start;
-    padding: 13px 0;
+    padding: 10px 0;
     border-bottom: 1px solid var(--v2-line);
   }
 
@@ -358,8 +386,8 @@
     justify-content: center;
     padding-top: 6px;
   }
-  /* Ink, not ember. Ember is the action token, and on a page where every row
-     is unread by default an ember dot on all of them would say "urgent" about
+  /* Ink, not accent. Accent is the action token, and on a page where every row
+     is unread by default an accent dot on all of them would say "urgent" about
      the whole list and therefore about nothing. */
   .dot {
     width: 6px;
@@ -382,7 +410,7 @@
   }
   .line {
     margin: 0;
-    font-size: 14px;
+    font-size: var(--v2-fs);
     line-height: 1.5;
     display: flex;
     align-items: center;
@@ -396,6 +424,7 @@
     color: var(--v2-slate);
   }
   .line a {
+    padding: 2px 0;
     color: inherit;
     text-decoration: underline;
     text-underline-offset: 2px;
@@ -412,7 +441,7 @@
     margin: 5px 0 0;
     padding-left: 10px;
     border-left: 2px solid var(--v2-line);
-    font-size: 13px;
+    font-size: var(--v2-text-md);
     color: var(--v2-slate);
     max-width: 72ch;
     line-height: 1.55;
@@ -420,7 +449,7 @@
 
   .source {
     margin: 3px 0 0;
-    font-size: 12px;
+    font-size: var(--v2-text-sm);
     color: var(--v2-slate);
   }
   .auto-text {
@@ -433,7 +462,7 @@
     flex-wrap: wrap;
     gap: 10px;
     margin: 5px 0 0;
-    font-size: 11.5px;
+    font-size: var(--v2-text-xs);
     color: var(--v2-slate);
   }
   .tag {
@@ -444,23 +473,12 @@
   .meta code,
   .footnote code {
     font-family: var(--v2-mono);
-    font-size: 10.5px;
-  }
-
-  /* Appears on hover or keyboard focus, but is always in the accessibility
-     tree. A control you can only reach with a mouse is not a control. */
-  .read-btn {
-    opacity: 0;
-    transition: opacity 0.1s;
-  }
-  .row:hover .read-btn,
-  .read-btn:focus-visible {
-    opacity: 1;
+    font-size: var(--v2-text-xs);
   }
 
   .footnote {
     margin: 16px 0 0;
-    font-size: 12px;
+    font-size: var(--v2-text-sm);
     color: var(--v2-slate);
     max-width: 76ch;
     line-height: 1.6;
@@ -471,7 +489,9 @@
       grid-template-columns: 10px 18px 1fr;
     }
     .read-btn {
-      display: none;
+      grid-column: 3;
+      justify-self: start;
+      margin-left: -10px;
     }
   }
 </style>

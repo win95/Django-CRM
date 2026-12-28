@@ -17,6 +17,7 @@ from common.serializer import (
 from common.utils import OPPORTUNITY_TYPES
 from contacts.serializer import ContactLinkSerializer, ContactPickerSerializer
 from invoices.serializer import LineAmountsMixin, ProductSerializer
+from leads.campaigns import CampaignTagsField
 from leads.source_rules import DEAL_PICKER_KEYS, check_source
 from opportunity.access import has_deal_access
 from opportunity.models import (
@@ -199,6 +200,7 @@ class DealStageFieldsMixin:
 class OpportunitySerializer(DealStageFieldsMixin, serializers.ModelSerializer):
     """Serializer for reading Opportunity data"""
 
+    campaign_tags = CampaignTagsField()
     # `{id, name}` only. Seeing this record is not access to its account, and
     # both clients read only these two; the rest is on `/api/accounts/<id>/`.
     account = AccountPickerSerializer(read_only=True, allow_null=True)
@@ -249,6 +251,7 @@ class OpportunitySerializer(DealStageFieldsMixin, serializers.ModelSerializer):
             "lead_source",
             "source_detail",
             "source_ref",
+            "campaign_tags",
             # Relationships
             "contacts",
             # Line Items / Products
@@ -638,6 +641,9 @@ class OpportunityMoveSerializer(serializers.Serializer):
 
     `above_id`/`below_id` name the cards the drop landed between; either, both,
     or neither may be sent. An explicit `kanban_order` wins over both.
+
+    `closed_on` is the day the deal closed, for a move into a won or lost stage
+    only. Without it the deal keeps the close date it has, or gets today.
     """
 
     column_id = serializers.CharField(max_length=64)
@@ -646,6 +652,7 @@ class OpportunityMoveSerializer(serializers.Serializer):
     )
     above_id = serializers.UUIDField(required=False, allow_null=True)
     below_id = serializers.UUIDField(required=False, allow_null=True)
+    closed_on = serializers.DateField(required=False)
 
 
 class OpportunityCreateSwaggerSerializer(serializers.ModelSerializer):

@@ -68,6 +68,19 @@
     (catalogue?.endpoints ?? []).map((e) => ({ value: e.id, label: e.description ?? '' }))
   );
 
+  let tagField = $derived({
+    key: 'tags',
+    label: 'Tags',
+    type: 'choice',
+    settable: true,
+    choices: (catalogue?.tags ?? []).map((t) => ({
+      value: t.id,
+      label: t.name,
+      group: '',
+      settable: true
+    }))
+  });
+
   /** The single person of a replace, as the list the API stores. */
   function setOne(id: string) {
     action.people = id ? [id] : [];
@@ -320,6 +333,36 @@
       </select>
     </div>
   </div>
+{:else if action.type === 'change_tags'}
+  <div class="af-grid">
+    <div class="v2-field">
+      <span class="af-label">Add</span>
+      <RuleValueInput
+        field={tagField}
+        kind="choices"
+        lostLabel={() => 'An archived tag'}
+        bind:value={action.add}
+        {people}
+        id="{uid}-add"
+        label="Tags to add"
+        describedby={errorId}
+      />
+    </div>
+    <div class="v2-field">
+      <span class="af-label">Remove</span>
+      <RuleValueInput
+        field={tagField}
+        kind="choices"
+        lostLabel={() => 'An archived tag'}
+        bind:value={action.remove}
+        {people}
+        id="{uid}-remove"
+        label="Tags to remove"
+        describedby={errorId}
+      />
+    </div>
+    <p class="v2-hint af-wide">Its other tags stay as they are.</p>
+  </div>
 {:else}
   <p class="v2-muted">This action is no longer available.</p>
 {/if}
@@ -340,7 +383,7 @@
   }
   .af-label {
     display: block;
-    font-size: 12px;
+    font-size: var(--v2-text-sm);
     font-weight: 600;
     margin-bottom: 4px;
   }
@@ -348,8 +391,8 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    min-height: 44px;
-    font-size: 13px;
+    min-height: var(--v2-tap);
+    font-size: var(--v2-text-md);
   }
   .af-check input {
     width: 18px;

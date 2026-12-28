@@ -1,56 +1,44 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
-  import { refreshAll } from '$app/navigation';
-  import { SvelteSet } from 'svelte/reactivity';
   import PageHeader from '#lib/v2/components/PageHeader.svelte';
   import SectionTabs from '#lib/v2/components/SectionTabs.svelte';
   import FilterBar from '#lib/v2/components/FilterBar.svelte';
+  import ViewSwitch from '#lib/v2/components/ViewSwitch.svelte';
+  import ActionMenu from '#lib/v2/components/ActionMenu.svelte';
+  import SplitView from '#lib/v2/components/SplitView.svelte';
   import Pill from '#lib/v2/components/Pill.svelte';
   import Avatar from '#lib/v2/components/Avatar.svelte';
   import EmptyState from '#lib/v2/components/EmptyState.svelte';
   import BulkActionBar from '#lib/v2/components/BulkActionBar.svelte';
+  import { ticketBulkActions } from '#lib/v2/bulk.js';
+  import { BulkSelection } from '#lib/v2/bulk-selection.svelte.js';
   import { count, shortAge } from '#lib/v2/format.js';
   import { PRIORITY_TONE, CASE_STATUS_TONE } from '#lib/v2/enums.js';
   import TicketImportDrawer from '#lib/components/tickets/TicketImportDrawer.svelte';
-  import { Download, Plus, LifeBuoy, Upload } from '@lucide/svelte';
+  import { isNarrowed } from '#lib/v2/filters.js';
+  import {
+    Columns3,
+    Download,
+    Ellipsis,
+    LifeBuoy,
+    PanelLeft,
+    Plus,
+    Table2,
+    Upload
+  } from '@lucide/svelte';
   import { isOn, labelOf } from '#lib/v2/modules.js';
+  import { rememberQueue } from '#lib/v2/record-queue.js';
   import type { PageData, PageProps } from './$types';
 
-  let { data, form }: PageProps = $props();
+  let { data }: PageProps = $props();
 
   let tickets = $derived(data.tickets);
   let totals = $derived(data.totals);
 
-  // Bulk selection: loaded rows only, never the whole filtered set. SvelteSet
-  // is reactive on mutation, so add/delete/clear below re-render without
-  // reassigning the whole set.
-  let selected = new SvelteSet<string>();
-  let banner = $state('');
+  const bulk = new BulkSelection(() => tickets);
+  let bulkActions = $derived(ticketBulkActions({ people: data.people, tags: data.tags }));
   let importOpen = $state(false);
-
-  function toggle(id: string) {
-    if (selected.has(id)) selected.delete(id);
-    else selected.add(id);
-  }
-  function toggleAll() {
-    if (selected.size === tickets.length) {
-      selected.clear();
-    } else {
-      selected.clear();
-      for (const t of tickets) selected.add(t.id);
-    }
-  }
-  function summaryText(kind: 'update' | 'delete', s: Record<string, number>) {
-    const parts = [
-      `${kind === 'delete' ? s.deleted : s.updated} ${kind === 'delete' ? 'deleted' : 'updated'}`
-    ];
-    if (s.no_access) parts.push(`${s.no_access} skipped (no access)`);
-    if (s.approval_required) parts.push(`${s.approval_required} need approval`);
-    if (s.merged) parts.push(`${s.merged} merged (unmerge first)`);
-    if (s.invalid) parts.push(`${s.invalid} invalid`);
-    return parts.join(' · ');
-  }
 
   /**
    * How the first-reply clock stands.
@@ -107,7 +95,106 @@
     clay: 'var(--v2-clay)',
     slate: 'var(--v2-slate)'
   };
+
+  type Ticket = PageData['tickets'][number];
+
+  $effect(() =>
+    rememberQueue(
+      {
+        label: 'Tickets',
+        back: page.url.pathname + page.url.search,
+        hrefs: tickets.map((row) => `/tickets/${row.id}`)
+      },
+      sessionStorage
+    )
+  );
 </script>
+
+{#snippet footer()}
+  <p class="v2-sub v2-pad" style="font-size:var(--v2-text-sm);padding-bottom:24px">
+    Showing <span class="v2-num">{tickets.length}</span> of
+    <span class="v2-num">{count(totals.count)}</span>
+    {#if !data.showAll}
+      · <a href={resolve('tickets?all=1')} style="color:inherit">include closed</a>
+    {:else}
+      · <a href={resolve('tickets')} style="color:inherit">open only</a>
+    {/if}
+  </p>
+{/snippet}
+
+{#snippet layoutSwitch()}
+  <ViewSwitch
+    url={page.url}
+    current={data.view}
+    views={[
+      { key: 'preview', label: 'Preview', icon: PanelLeft },
+      { key: 'table', label: 'Table', icon: Table2 },
+      { key: 'board', label: 'Board', icon: Columns3, href: '/tickets/board' }
+    ]}
+  />
+{/snippet}
+
+{#snippet pick(t: Ticket, tabindex = 0)}
+  <label class="v2-pick">
+    <input
+      type="checkbox"
+      {tabindex}
+      aria-label={`Select ${t.name}`}
+      checked={bulk.has(t.id)}
+      onchange={() => bulk.toggle(t.id)}
+    />
+  </label>
+{/snippet}
+
+{#snippet row(t: Ticket)}
+  {@const p = responsePressure(t)}
+  <span style="display:flex;gap:8px;align-items:baseline">
+    <span class="v2-line-title" style="flex:1">{t.name}</span>
+    <span class="v2-line-end" style="color:{TONE_VAR[p.tone]}">{p.label}</span>
+  </span>
+  <span class="v2-line-meta">
+    {[t.priority, t.status, t.account?.name, t.assignee ?? 'Unassigned']
+      .filter(Boolean)
+      .join(' · ')}
+  </span>
+{/snippet}
+
+{#snippet preview(t: Ticket)}
+  {@const p = responsePressure(t)}
+  <div class="v2-peek">
+    <h2>{t.name}</h2>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+      <Pill tone={PRIORITY_TONE[t.priority]}>{t.priority}</Pill>
+      <Pill tone={CASE_STATUS_TONE[t.status]}>{t.status}</Pill>
+    </div>
+    <div class="v2-peek-acts">
+      <a class="v2-btn" href={resolve(`tickets/${t.id}`)}>Open and reply</a>
+    </div>
+    {#if t.description}<p class="v2-peek-text">{t.description}</p>{/if}
+    <dl class="v2-kv">
+      <dt>First reply</dt>
+      <dd style="color:{TONE_VAR[p.tone]}">{p.label}</dd>
+      <dt>Opened</dt>
+      <dd>{shortAge(t.opened_at)} ago</dd>
+      <dt>Account</dt>
+      <dd>
+        {#if t.account}
+          <a href={resolve(`accounts/${t.account.id}`)} style="color:inherit">{t.account.name}</a>
+        {:else}
+          No account
+        {/if}
+      </dd>
+      {#if t.contacts.length}
+        <dt>Contacts</dt>
+        <dd>{t.contacts.map((c) => c.name).join(', ')}</dd>
+      {/if}
+      <dt>Type</dt>
+      <dd>{t.case_type ?? '—'}</dd>
+      <dt>Assignee</dt>
+      <dd>{t.assignee ?? 'Unassigned'}</dd>
+    </dl>
+  </div>
+{/snippet}
 
 <PageHeader title="Tickets">
   {#snippet sub()}
@@ -119,23 +206,22 @@
     <span class="v2-num">{count(totals.awaiting_reply)}</span> with no reply yet
   {/snippet}
   {#snippet actions()}
-    <a class="v2-btn" href={resolve('tickets/board')}>Board</a>
-    <button class="v2-btn" onclick={() => (importOpen = true)}><Upload />Import</button>
-    <!-- The page's own query string: the export rebuilds the same API query
-         from it, so the file holds every row this list would page through. -->
-    <a
-      class="v2-btn"
-      href="{resolve('api/tickets/export')}?{page.url.searchParams}"
-      data-sveltekit-reload
-    >
-      <Download />Export
-    </a>
+    <ActionMenu label="More" icon={Ellipsis}>
+      <li><button type="button" onclick={() => (importOpen = true)}><Upload />Import</button></li>
+      <!-- The page's own query string: the export rebuilds the same API query
+           from it, so the file holds every row this list would page through. -->
+      <li>
+        <a href="{resolve('api/tickets/export')}?{page.url.searchParams}" data-sveltekit-reload>
+          <Download />Export
+        </a>
+      </li>
+    </ActionMenu>
     <a class="v2-btn v2-btn-primary" href={resolve('tickets/new')}><Plus />New ticket</a>
   {/snippet}
 </PageHeader>
 
-{#if page.url.search}
-  <p class="v2-sub" style="font-size:11.5px;margin:8px 0 0">
+{#if isNarrowed(page.url)}
+  <p class="v2-sub v2-pad" style="font-size:var(--v2-text-xs);margin:8px 0 0">
     These numbers describe the filtered queue.
   </p>
 {/if}
@@ -145,25 +231,13 @@
      which one you are on. -->
 <SectionTabs set="tickets" />
 
-{#if banner}
-  <p class="v2-sub" style="font-size:12px;margin:8px 0 0">{banner}</p>
+{#if bulk.banner}
+  <p class="v2-sub v2-pad" role="status" style="font-size:var(--v2-text-sm);margin:8px 0 0">
+    {bulk.banner}
+  </p>
 {/if}
-{#if selected.size > 0}
-  <BulkActionBar
-    ids={[...selected]}
-    people={data.people}
-    tags={data.tags}
-    onclear={() => selected.clear()}
-    ondone={async () => {
-      // The form action returned; show its summary (or why the API refused
-      // the batch), refresh, clear selection.
-      const r = form;
-      if (r?.ok) banner = summaryText(r.kind, r.summary);
-      else if (r?.message) banner = r.message;
-      selected.clear();
-      await refreshAll();
-    }}
-  />
+{#if bulk.ids.length > 0}
+  <BulkActionBar {bulk} actions={bulkActions} />
 {/if}
 
 <FilterBar
@@ -174,6 +248,7 @@
   meId={data.meId}
   saved={data.savedViews}
   meta="First-reply targets come from each ticket's SLA hours"
+  trailing={layoutSwitch}
 />
 
 <div class="v2-scroll">
@@ -192,28 +267,41 @@
           <a class="v2-btn" href={resolve('tickets?all=1')}>Show closed too</a>
         {/if}
         {#if isOn(data.modules, 'knowledge_base')}
-          <a class="v2-btn" href={resolve('solutions')}>{labelOf(data.modules, 'knowledge_base')}</a
-          >
+          <a class="v2-btn" href={resolve('solutions')}>
+            {labelOf(data.modules, 'knowledge_base')}
+          </a>
         {/if}
       {/snippet}
     </EmptyState>
+  {:else if data.view === 'preview'}
+    <SplitView
+      items={tickets}
+      label="Tickets"
+      href={(t) => `/tickets/${t.id}`}
+      {row}
+      {preview}
+      {pick}
+      {footer}
+    />
   {:else}
     <div class="v2-table-wrap">
-      <table class="v2-table">
+      <table class="v2-table v2-rows">
         <thead>
           <tr>
             <th style="width:34px">
-              <input
-                type="checkbox"
-                aria-label="Select all loaded"
-                checked={tickets.length > 0 && selected.size === tickets.length}
-                onchange={toggleAll}
-              />
+              <label class="v2-pick">
+                <input
+                  type="checkbox"
+                  aria-label="Select all loaded"
+                  checked={bulk.all}
+                  onchange={bulk.toggleAll}
+                />
+              </label>
             </th>
             <th>Subject</th>
             <th>Priority</th>
             <th>Status</th>
-            <th>Type</th>
+            <th data-from="1280">Type</th>
             <th>Account</th>
             <th>Assignee</th>
             <th class="v2-r">Age</th>
@@ -225,12 +313,7 @@
             {@const p = responsePressure(t)}
             <tr>
               <td data-m="lead">
-                <input
-                  type="checkbox"
-                  aria-label="Select ticket"
-                  checked={selected.has(t.id)}
-                  onchange={() => toggle(t.id)}
-                />
+                {@render pick(t)}
               </td>
               <td data-m="title">
                 <a class="v2-row-link" href={resolve(`tickets/${t.id}`)}>
@@ -241,23 +324,28 @@
               <td data-m="tag"><Pill tone={CASE_STATUS_TONE[t.status]}>{t.status}</Pill></td>
               <!-- Nullable on the model and null on plenty of rows, so it says
                    so rather than printing an empty cell. -->
-              <td class="v2-muted" data-m="hide" style="font-size:12.5px">
+              <td
+                class="v2-muted"
+                data-m="hide"
+                data-from="1280"
+                style="font-size:var(--v2-text-sm)"
+              >
                 {t.case_type ?? '—'}
               </td>
-              <td class="v2-muted" style="font-size:12.5px">
+              <td class="v2-muted" style="font-size:var(--v2-text-sm)">
                 {#if t.account}
-                  <a class="v2-row-link" href={resolve(`accounts/${t.account.id}`)}
-                    >{t.account.name}</a
-                  >
+                  <a class="v2-row-link" href={resolve(`accounts/${t.account.id}`)}>
+                    {t.account.name}
+                  </a>
                 {:else}
                   No account
                 {/if}
               </td>
               <td data-m="hide">
                 {#if t.assignee}
-                  <Avatar name={t.assignee} size={22} />
+                  <Avatar name={t.assignee} size={26} labelled />
                 {:else}
-                  <span class="v2-muted" style="font-size:12.5px">Unassigned</span>
+                  <span class="v2-muted" style="font-size:var(--v2-text-sm)">Unassigned</span>
                 {/if}
               </td>
               <td class="v2-r v2-num v2-muted" data-m="meta">{shortAge(t.opened_at)}</td>
@@ -277,14 +365,17 @@
                         ]}"
                       ></i>
                     </span>
-                    <span class="v2-num" style="font-size:11px;color:{TONE_VAR[p.tone]}"
-                      >{p.label}</span
+                    <span
+                      class="v2-num"
+                      style="font-size:var(--v2-text-xs);color:{TONE_VAR[p.tone]}"
                     >
+                      {p.label}
+                    </span>
                   </div>
                 {:else}
-                  <span class="v2-num" style="font-size:11.5px;color:{TONE_VAR[p.tone]}"
-                    >{p.label}</span
-                  >
+                  <span class="v2-num" style="font-size:var(--v2-text-xs);color:{TONE_VAR[p.tone]}">
+                    {p.label}
+                  </span>
                 {/if}
               </td>
             </tr>
@@ -292,15 +383,7 @@
         </tbody>
       </table>
     </div>
-    <p class="v2-sub v2-pad" style="font-size:12px;padding-bottom:24px">
-      Showing <span class="v2-num">{tickets.length}</span> of
-      <span class="v2-num">{count(totals.count)}</span>
-      {#if !data.showAll}
-        · <a href={resolve('tickets?all=1')} style="color:inherit">include closed</a>
-      {:else}
-        · <a href={resolve('tickets')} style="color:inherit">open only</a>
-      {/if}
-    </p>
+    {@render footer()}
   {/if}
 </div>
 

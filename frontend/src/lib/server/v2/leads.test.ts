@@ -252,6 +252,22 @@ describe('unanswered leads and response times', () => {
     expect(rows[1]).toMatchObject({ name: 'Unknown', median_seconds: null, unanswered_now: 0 });
   });
 
+  it('counts business hours only when asked, and says what was counted', async () => {
+    apiRequest.mockResolvedValue({
+      business_hours: true,
+      business_timezone: 'Asia/Kolkata',
+      rows: []
+    });
+    const report = await getResponseTimes(event, 7, true);
+    expect(apiRequest.mock.calls[0][0]).toBe('/leads/response-times/?days=7&business_hours=true');
+    expect(report).toMatchObject({ businessHours: true, businessTimezone: 'Asia/Kolkata' });
+    apiRequest.mockResolvedValue({ since: null, rows: [] });
+    expect(await getResponseTimes(event, 7)).toMatchObject({
+      businessHours: false,
+      businessTimezone: null
+    });
+  });
+
   it('asks only for a period the API takes', async () => {
     expect([responseDays('7'), responseDays('90'), responseDays('30')]).toEqual([7, 90, 30]);
     expect([responseDays('6'), responseDays('91'), responseDays('x'), responseDays(null)]).toEqual([
@@ -305,11 +321,15 @@ describe('outcomes', () => {
         },
         { profile: 'p2', name: '', won: 0, lost: 0, win_rate: null, median_seconds_to_win: null }
       ],
-      totals: { won: 3, lost: 1, win_rate: 75, median_seconds_to_win: 86400, new_leads: 12 }
+      totals: { won: 3, lost: 1, win_rate: 75, median_seconds_to_win: 86400, new_leads: 12 },
+      campaigns: [{ campaign: 'Spring', new_leads: 4, won: 1, lost: 0, win_rate: 100 }]
     });
     const out = await getOutcomes(event, 30);
     expect(apiRequest.mock.calls[0][0]).toBe('/leads/outcomes/?days=30');
     expect(out.since).toBe('2026-09-28');
+    expect(out.campaigns).toEqual([
+      { campaign: 'Spring', new_leads: 4, won: 1, lost: 0, win_rate: 100 }
+    ]);
     expect(out.measured_since).toBe('2026-10-20');
     expect(out.rows[0]).toEqual({
       profile: 'p1',
@@ -345,6 +365,7 @@ describe('outcomes', () => {
     const out = await getOutcomes(event, 365);
     expect(apiRequest.mock.calls[0][0]).toBe('/leads/outcomes/?days=30');
     expect(out.totals).toBeNull();
+    expect(out.campaigns).toBeNull();
   });
 
   it('answers a page 404 on an API without outcomes', async () => {

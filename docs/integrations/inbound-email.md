@@ -36,15 +36,17 @@ reaches a configured mailbox:
 3. **Contact resolution** (`cases/inbound/contacts.py`). The `From:` address is matched
    case-insensitively against existing contacts in the mailbox's org; if none matches, a new
    `Contact` is auto-created from the display name (or the email's local part, if there's no
-   display name) and linked to the case.
+   display name) and linked to the case. This happens only for a new case: a reply threaded onto an
+   existing case is recorded there, but its sender is not added to the case's contacts (from
+   django-crm 1.45.1). A contact can open the case in the customer portal and gets every later reply,
+   so if a customer's colleague should be included, add them as a contact on the ticket.
 4. **Case creation or update.** No match in step 2 creates a new `Case`. Subject becomes the name
    (truncated to 64 characters), body becomes the description, and **`status` is always `"New"`**
    (`pipeline.py`: `status="New"` is hardcoded. The mailbox has no `default_status` field, so
    don't go looking for one). `priority` and `case_type` do come from the mailbox's
    `default_priority`/`default_case_type`, and if the mailbox has a `default_assignee`, that
-   profile is added to the new case's `assigned_to`. A match reuses the existing case, attaches the
-   contact if not already linked (which, after the rule above, only a header match can do), and can reopen a closed case (subject to the org's reopen policy)
-   if the reply arrives inside the configured reopen window. The window counts calendar days since
+   profile is added to the new case's `assigned_to`. A match reuses the existing case and can reopen a closed one (subject to the
+   org's reopen policy) if the reply arrives inside the configured reopen window. The window counts calendar days since
    `closed_on` on the org's day (`Org.timezone`), which the webhook activates once it has found the
    mailbox's org; the request is anonymous, so otherwise it would be the server's UTC day.
 
@@ -108,10 +110,37 @@ org's sender write to anyone. The agent's reply itself is emailed as usual, and 
 ticket is mailed like any other.
 
 `Reply-To` is the mailbox the case's latest inbound email arrived through, or else the org's
-mailbox when it has exactly one. Only a ticket mailbox that can take mail counts: active, SES,
-and either with its topic pinned or [generated](#generated-addresses) while the server's catch-all
-is configured. With none, the email has no `Reply-To` and asks the customer to answer through the
+mailbox when it has exactly one. Only a ticket mailbox that can take mail counts: active, and
+either SES with its topic pinned, SES and [generated](#generated-addresses) while the server's
+catch-all is configured, or (from django-crm 1.46.0) Postmark or Mailgun with its `webhook_secret`
+stored. With none, the email has no `Reply-To` and asks the customer to answer through the
 portal instead.
+
+### Automatic reply to a new ticket
+
+A mailbox with `send_acknowledgment` on (off unless switched on; new in django-crm 1.46.0) emails
+the sender when their message opens a ticket: the ticket number, that they can answer by email, and
+a link to the customer portal. `send_ticket_acknowledgment` in `backend/cases/tasks.py` sends it
+after the ticket is saved, with `Reply-To` set to the mailbox, and records it as an outbound
+`EmailMessage`, so an answer lands on the ticket. It does not count as a first response.
+
+The wording is fixed and repeats nothing from the email, not its subject and not the sender's
+name. A `From:` address can be forged, and an email that quoted the message would let a stranger
+send their own text to anyone through your organization.
+
+No automatic reply is sent:
+
+- for a reply on an existing ticket, a dropped email or a repeated delivery;
+- for mail a program sent: a `List-Id` or `List-Unsubscribe` header, or `X-Auto-Response-Suppress`
+  with `All` or `AutoReply`. The ticket still opens;
+- to a no-reply, `mailer-daemon` or `postmaster` address, one of the organization's own inbound
+  addresses, the address the server sends from, or a deactivated contact;
+- to a sender who already opened 5 tickets in the organization in the last 24 hours;
+- when an email already went out on the ticket, or when the setting, the mailbox or Tickets was
+  switched off before it was sent.
+
+The reply carries `Auto-Submitted: auto-replied` and `X-Auto-Response-Suppress: All`, so another
+automatic system does not answer it.
 
 ## Configuring a mailbox
 
@@ -135,6 +164,7 @@ Fields worth knowing when creating one:
 | `webhook_secret` | Postmark's basic-auth password or Mailgun's webhook signing key; required for those two, which accept nothing without it, and unused for SES. Nothing is generated for you, and the API never returns it. See [Providers](#providers). |
 | `has_webhook_secret` | Read-only boolean, admin-only, telling you whether a secret is stored without disclosing it. For a Postmark or Mailgun mailbox it says whether the mailbox can take mail at all. |
 | `creates` | `tickets` (the default) or `leads`. See [Lead addresses](../features/lead-capture.md#lead-addresses) for `lead_source`, `lead_source_detail` and what a lead address does. |
+| `send_acknowledgment` | Whether the sender is emailed their ticket number when a message opens a ticket. `false` by default, and unused by a leads mailbox. See [Automatic reply to a new ticket](#automatic-reply-to-a-new-ticket). |
 | `is_generated`, `generate_address` | See [Generated addresses](#generated-addresses). |
 | `topic_arn` | The SNS Topic ARN this mailbox accepts mail from, in the form `arn:aws:sns:<region>:<12-digit account id>:<topic name>`. Admin-only, to read and to write: an admin can set it on create, change it, or clear it with `""`. Anything that is not a well-formed topic ARN in the commercial `aws` partition (no `aws-cn`, no `aws-us-gov`, no `.fifo` topic) is a `400`. Left blank, it can be pinned by a confirmation from an allowed AWS account. See [Securing the endpoint](#securing-the-endpoint). |
 | `has_topic_arn` | Read-only boolean, visible to every member: whether the mailbox has a Topic ARN yet. Without one it refuses every message. |

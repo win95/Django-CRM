@@ -14,7 +14,6 @@ from django.db.models import (
     Subquery,
     Sum,
 )
-from django.db.models.deletion import ProtectedError
 from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -38,7 +37,7 @@ from accounts.serializer import (
     TagsSerializer,
 )
 from accounts.tasks import send_email, send_email_to_assigned_user
-from accounts.updates import update_account
+from accounts.updates import delete_account, update_account
 from cases.access import visible_cases_qs
 from cases.models import Case
 from cases.serializer import CaseSerializer, parent_access_context
@@ -54,7 +53,6 @@ from common.models import (
     Tags,
     Teams,
 )
-from common.module_deletes import delete_refusal
 from common.modules import module_is_available, only_available
 from common.money import currency_block, deal_currency
 from common.pagination import CappedLimitOffsetPagination
@@ -66,6 +64,7 @@ from common.serializer import (
     ProfileSerializer,
     TeamsSerializer,
 )
+from common.token_access import only_token_readable
 from common.utils import (
     CASE_TYPE,
     COUNTRIES,
@@ -80,7 +79,6 @@ from common.utils import (
 )
 from common.validators import date_param, payload_id_list, uuid_list_param
 from contacts.access import replace_visible_contacts, visible_contacts_qs
-from contacts.models import Contact
 from contacts.serializer import ContactSerializer
 from invoices.models import UNPAID_STATUSES, Invoice
 from invoices.permissions import visible_invoices_qs
@@ -283,7 +281,7 @@ def account_list_queryset(profile, params):
     """
     # The read rule itself, so the list holds exactly what the detail view
     # opens for this caller.
-    queryset = access.visible_accounts_qs(profile).order_by("-id")
+    queryset = access.visible_accounts_qs(profile).order_by("-created_at", "-id")
     if params.get("name"):
         queryset = queryset.filter(name__icontains=params.get("name"))
     if params.get("city"):
@@ -348,14 +346,7 @@ class AccountsListView(APIView, CappedLimitOffsetPagination):
         results_accounts_active = self.paginate_queryset(
             queryset_active.distinct(), self.request, view=self
         )
-        if results_accounts_active:
-            offset = queryset_active.filter(
-                id__gte=results_accounts_active[-1].id
-            ).count()
-            if offset == queryset_active.count():
-                offset = None
-        else:
-            offset = 0
+        offset = self.next_offset(results_accounts_active)
         attach_money_rollups(results_accounts_active, self.request.profile)
         accounts_active = AccountSerializer(results_accounts_active, many=True).data
         context["per_page"] = 10
@@ -372,14 +363,7 @@ class AccountsListView(APIView, CappedLimitOffsetPagination):
         results_accounts_inactive = self.paginate_queryset(
             queryset_inactive.distinct(), self.request, view=self
         )
-        if results_accounts_inactive:
-            offset = queryset_inactive.filter(
-                id__gte=results_accounts_inactive[-1].id
-            ).count()
-            if offset == queryset_inactive.count():
-                offset = None
-        else:
-            offset = 0
+        offset = self.next_offset(results_accounts_inactive)
         attach_money_rollups(results_accounts_inactive, self.request.profile)
         accounts_inactive = AccountSerializer(results_accounts_inactive, many=True).data
 
@@ -394,7 +378,9 @@ class AccountsListView(APIView, CappedLimitOffsetPagination):
         #
         # Contacts use their own read rule, which is what the save path
         # accepts: it adds superusers and account assignment.
-        contacts = visible_contacts_qs(self.request.profile).values("id", "first_name")
+        contacts = only_token_readable(
+            "contacts", visible_contacts_qs(self.request.profile)
+        ).values("id", "first_name")
         context["contacts"] = contacts
         context["closed_accounts"] = {
             "offset": offset,
@@ -724,25 +710,9 @@ class AccountDetailView(APIView):
                 },
                 status=status.HTTP_403_FORBIDDEN,
             )
-        refusal = delete_refusal(self.object, "This account")
+        refusal = delete_account(self.object)
         if refusal:
             return Response(refusal, status=status.HTTP_409_CONFLICT)
-        try:
-            self.object.delete()
-        except ProtectedError:
-            # Project, Invoice, Estimate and RecurringInvoice point here with
-            # on_delete=PROTECT, so all four must be named. An account blocked
-            # only by a recurring invoice used to be told to go and look at two
-            # lists that were already empty.
-            return Response(
-                {
-                    "error": True,
-                    "errors": "This account can't be deleted while it still has "
-                    "projects, invoices, estimates or recurring invoices linked "
-                    "to it.",
-                },
-                status=status.HTTP_409_CONFLICT,
-            )
         return Response(
             {"error": False, "message": "Account Deleted Successfully."},
             status=status.HTTP_200_OK,
@@ -830,12 +800,12 @@ class AccountDetailView(APIView):
             content_type=account_content_type,
             object_id=self.account.id,
             org=self.request.profile.org,
-        ).order_by("-id")
+        ).order_by("-created_at", "-id")
         attachments = Attachments.objects.filter(
             content_type=account_content_type,
             object_id=self.account.id,
             org=self.request.profile.org,
-        ).order_by("-id")
+        ).order_by("-created_at", "-id")
         org = profile.org
         account_cases = only_available(
             org, "tickets", visible_cases_qs(profile).filter(account=self.account)
@@ -845,8 +815,11 @@ class AccountDetailView(APIView):
                 "attachments": AttachmentsSerializer(attachments, many=True).data,
                 "comments": CommentSerializer(comments, many=True).data,
                 "contacts": ContactSerializer(
-                    self.account.contacts.filter(
-                        id__in=visible_contacts_qs(profile).values("id")
+                    only_token_readable(
+                        "contacts",
+                        self.account.contacts.filter(
+                            id__in=visible_contacts_qs(profile).values("id")
+                        ),
                     ),
                     many=True,
                 ).data,
@@ -979,12 +952,12 @@ class AccountDetailView(APIView):
             content_type=account_content_type,
             object_id=self.account_obj.id,
             org=request.profile.org,
-        ).order_by("-id")
+        ).order_by("-created_at", "-id")
         attachments = Attachments.objects.filter(
             content_type=account_content_type,
             object_id=self.account_obj.id,
             org=request.profile.org,
-        ).order_by("-id")
+        ).order_by("-created_at", "-id")
         context.update(
             {
                 "account_obj": AccountSerializer(
@@ -1266,7 +1239,9 @@ class AccountCreateMailView(APIView):
         # A recipient must be a contact of THIS account, by either link
         # (`Contact.account` or `Account.contacts`). Checking the org alone let
         # anyone who may open one account mail any person in the org under its
-        # name. Ids are compared as UUIDs so two spellings of one id are one.
+        # name. The sender must also be able to open the contact, and one they
+        # cannot open reads as one that is not linked. Ids are compared as UUIDs
+        # so two spellings of one id are one.
         recipients = {
             uuid.UUID(str(r))
             for r in payload_id_list(params.get("recipients"), "recipients")
@@ -1274,7 +1249,8 @@ class AccountCreateMailView(APIView):
         valid = set()
         if recipients:
             valid = set(
-                Contact.objects.filter(id__in=recipients, org=request.profile.org)
+                visible_contacts_qs(request.profile)
+                .filter(id__in=recipients)
                 .filter(Q(account=account) | Q(account_contacts=account))
                 .values_list("id", flat=True)
             )

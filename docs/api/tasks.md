@@ -54,7 +54,7 @@ equivalent of the two-layer guard the main CRUD endpoints have.
 
 `GET /api/tasks/` (`TaskListView.get`, `tasks/views/task_views.py:233-235`) returns one paginated
 list. Visibility is `visible_tasks_qs` (`tasks/access.py:43-48`), admin sees every task in the org;
-anyone else sees only tasks they created or are assigned to. This is the same rule the detail view
+anyone else sees only tasks they created or are assigned to, and the [subtasks](#subtasks) of those. This is the same rule the detail view
 enforces (`tasks/access.py` module docstring: "the list has to agree with the detail view or the queue
 lies").
 
@@ -84,8 +84,30 @@ Filters, read directly from `request.query_params`
 combined search across other fields the way [Leads](leads.md#list-leads) or
 [Contacts](contacts.md#list-contacts) define one), `due_date__gte`/`due_date__lte`,
 `created_at__gte`/`created_at__lte`, `account`, `opportunity`, `case`, `lead`, `project` (each an
-exact parent-id match), and `cf_<key>` (custom field equals). The Kanban board takes the same
+exact parent-id match), `subtasks` ([below](#subtasks)), and `cf_<key>` (custom field equals). The Kanban board takes the same
 parent filters.
+
+## Subtasks
+
+A task can have subtasks: ordinary tasks, each with its own status, due date and assignees, whose
+`parent` is the main task. There is one level, so a subtask has none of its own.
+
+- **Create** one with `POST /api/tasks/` and `"parent": "<main task id>"`. The main task must be one
+  the caller may open. `parent` is set once: sending a different one later answers `400`.
+- **Linked record.** A subtask has its main task's `account`, `opportunity`, `case`, `lead` or
+  `project`, and follows it when it changes. A different one answers `400`.
+- **Access.** Whoever may open the main task may open and edit its subtasks, and its creator may
+  delete them. Being assigned a subtask opens that subtask alone.
+- **Read.** A task carries `parent` (`{"id", "title"}` or `null`). A list row adds
+  `subtask_progress` (`{"done", "total"}`, or `null` without subtasks). The detail adds `subtasks`,
+  oldest first, and `can_open_parent`, since an assignee of a subtask may see the title of a main
+  task they cannot open.
+- **List.** `GET /api/tasks/` leaves a subtask out where its main task is in the same results. An
+  open subtask of a finished main task stays in, and a due date filter lists every task due then.
+  `?subtasks=all` lists every one. The `overdue`, `due_today`, `due_this_week` and `no_due_date`
+  totals always count subtasks.
+- **Delete.** `DELETE /api/tasks/{id}/` keeps the subtasks as tasks of their own;
+  `?subtasks=delete` deletes them too. A bulk delete keeps them.
 
 ## Create a task
 
@@ -146,6 +168,9 @@ same way `POST` does. Success: `{"error": false, "message": "Task updated Succes
 `DELETE /api/tasks/{id}/` (`:797-805`) calls `assert_task_delete_access`: admin or creator only, no
 assignee exception, same reasoning as [Cases](cases.md#retrieve-update-delete): being assigned a task
 is a reason to work it, not to erase it.
+
+To change or delete up to 200 at once, see
+[Bulk edit and delete](conventions.md#bulk-edit-and-delete).
 
 ## Comments and attachments
 
@@ -334,7 +359,7 @@ tasks without signing in, so share it with nothing but the calendar app, and reg
 | `priority` | one of `Task.PRIORITY_CHOICES` | **required** | `Low`, `Medium`, `High`, a different vocabulary from `Case.priority` |
 | `due_date` | date | optional | |
 | `description` | text | optional | |
-| `account` | uuid | optional | Org-scoped; at most one of `account`/`opportunity`/`case`/`lead` may be set. See [above](#tasksave-calls-full_clean) |
+| `account` | uuid | optional | One the caller may open, or the one already on the task; any other id is a `400` that reads as an unknown id. The same goes for the other parents. At most one of `account`/`opportunity`/`case`/`lead` may be set. See [above](#tasksave-calls-full_clean) |
 | `opportunity` | uuid | optional | Same one-parent rule |
 | `case` | uuid | optional | Same one-parent rule |
 | `lead` | uuid | optional | Same one-parent rule |

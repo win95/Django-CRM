@@ -5,11 +5,13 @@ that". When a deal is won, create a kick-off task for its assignees and tell the
 When a lead arrives from a web form, assign it to the next person in a rotation. Everything lives
 in `backend/automation/`, and rules are managed through the API at `/api/automation/`.
 
+To stop a save instead of acting after it, use a [validation rule](validation-rules.md).
+
 ## Who can use them
 
 Only org admins can build, read, change, try or delete rules, and that includes reading the list
 and the run history: runs name records and people a member may not be allowed to see. A member
-gets `403` on every route.
+gets `403` on every route except the two for [buttons](#buttons-on-a-record).
 
 Rules are managed from a signed-in session only. `/api/automation/` is on the credential deny-list
 in `backend/common/scopes.py`, so a personal access token or the org API key is refused there
@@ -31,6 +33,8 @@ actions).
 | `actions` | Up to 10 actions, run in order. See [Actions](#actions). |
 | `is_active` | Whether the rule is switched on. |
 | `position` | Its place in the list. Rules on the same change run in list order. |
+| `stop_processing` | When `true` and the rule matches a change, rules after it in the list skip that change. Defaults to `false`. |
+| `wait_hours` | How long to wait before acting: 1 to 2,160 hours (90 days), or `null` to act at once. See [Waiting before acting](#waiting-before-acting). |
 | `owner` | The admin who last switched it on. The rule acts as this person. Read only. |
 
 Rules are checked against what the org offers when they are saved and again before every run, so a
@@ -115,10 +119,118 @@ community edition ships no link hook.
 | Updated | `{"event": "updated", "field": null, "to": null}` | Any catalogue field of the record changed. |
 | A field changes | `{"event": "updated", "field": "status", "to": null}` | That field changed, to anything. |
 | A field changes to a value | `{"event": "updated", "field": "stage_kind", "to": "won"}` | That field moved into the value. |
+| Customer reply (tickets) | `{"event": "customer_replied", "field": null, "to": null}` | The customer answered in the portal or by email. |
+| Button | `{"event": "button", "label": "Send for approval", "who": "everyone"}` | Someone clicks the button on the record. See [Buttons on a record](#buttons-on-a-record). |
+| Agent reply (tickets) | `{"event": "agent_replied", "field": null, "to": null}` | A member posted a public comment on the ticket. |
+
+A reply is one on a ticket that already exists: the message that opens a ticket is "created". An
+internal note is not a reply, and making a note public later does not turn it into one. A reply
+that reopens a closed ticket is checked against the reopened ticket. The catalogue lists the extra
+triggers of an object under its `events`.
 
 "Changes to" fires only on the move into the value: the old value differed and the new one matches.
 Later edits to a won deal do not run "outcome changes to won" again. With the chain rules in
 [How a run happens](#how-a-run-happens), this is what stops a rule from setting itself off.
+
+### Buttons on a record
+
+A rule whose trigger is a button puts that button on the record page of its object, in the web app
+and the phone app. Clicking it runs the rule's actions on that record.
+
+```json
+{
+  "event": "button",
+  "label": "Send for approval",
+  "who": "everyone",
+  "confirm": true,
+  "ask": "Reason"
+}
+```
+
+- `label`: 1 to 40 characters, the words on the button.
+- `who`: `everyone` (each person who can edit the record) or `admins`.
+- `confirm`: optional. When `true` the apps ask to confirm before the click is sent.
+- `ask`: optional, up to 120 characters. A question the person must answer first, in up to 500
+  characters. `{answer}` in a task title, a notify message or the value of a text field becomes the
+  answer.
+
+The button shows only while the rule is on and its conditions hold for the record, so "Mark as
+qualified" can disappear once the lead is qualified.
+
+**It acts as the person who clicks, never as the rule's owner.** They must be able to edit the
+record, and an action that reaches another record they cannot edit (the deal's account, for
+example) fails and undoes the whole run. "The rule's owner" as the person a task is for still means
+the admin who switched the rule on. If that admin stops being one, the button goes away with the
+rule, as for any other trigger.
+
+Each click is one run in the rule's history, with who clicked and what they answered. A webhook
+action's `data` carries both as `clicked_by` and `answer`. What the actions change can set off other
+rules, but `stop_processing` does nothing on a button. One button runs on one record at most once
+every 5 seconds, one person can click 300 times an hour, and clicks count toward the org's hourly
+runs.
+
+### Waiting before acting
+
+From 1.58.0 a rule can wait: "3 days after a deal enters Proposal, if it is still there, create a
+follow-up task". In the editor this is **Wait before acting**; in the API it is `wait_hours`.
+
+- The trigger and conditions are checked when the change happens. If they match, the record waits.
+- They are checked again when the time is up. Nothing happens if a "changes to" value has moved on, a
+  condition no longer holds, or the record was deleted. A `was` condition compares the value the
+  field had before the change that started the wait.
+- A record that sets the rule off again while it waits starts over. A rule on any update with a wait
+  of 7 days therefore acts once a record has been left alone for 7 days.
+- A rule that is off, paused or over a plan limit when the time is up does nothing. Switching a rule
+  off, or changing its trigger or its wait, forgets the records that were waiting.
+- `stop_processing` ends the list when the change happens, not when the wait is over.
+- A button, a [date](#on-a-date) or a [schedule](#on-a-schedule) cannot wait: `400`.
+- The list says how many records each rule is waiting on (`waiting`).
+
+Waits are looked at every 10 minutes by the beat job `automation.tasks.run_waiting_rules`, up to 100
+per org each time. A server without beat runs
+[`run_waiting_rules`](../reference/management-commands.md#run_waiting_rules) from cron instead;
+without either, a rule that waits never acts. Waiting runs count toward the org's hourly runs, and
+past that limit they stay for the next hour instead of being skipped. Each wait is taken off the list
+before its rule runs, so nothing acts twice.
+
+### On a date
+
+From 1.59.0 a rule can act a number of days before, on or after a date on the record: "1 day before a
+task is due, if it is not completed, notify its assignees". In the editor choose **reaches a date**.
+
+```json
+{"event": "date", "field": "due_date", "days": -1}
+```
+
+- `field` is one of the object's `date_fields` in the catalogue: a deal's close date, a lead's next
+  follow-up or expected close date, a task's due date, a ticket's closing date, or a date
+  [custom field](#fields). `days` is a whole number from -365 (before) to 365 (after); 0 is the day itself.
+- It acts from 8:00 in the org's time zone, on every record whose date is that day and whose conditions
+  hold, at most once a day per record. A record added or changed later that day still counts.
+- A day nothing ran (the job was off, or the rule was) is not made up for later, so switching a rule on
+  does not act on years of old dates.
+- `stop_processing` does nothing, and `wait_hours` is a `400`: choose the days instead. `was`
+  conditions have no old value to read here.
+- The job that looks at [waits](#waiting-before-acting) runs these too, up to 100 per org each time, and
+  they need it in the same way.
+
+### On a schedule
+
+From 1.60.0 a rule can run every day or once a week, on every record that matches: "every Monday, remind
+the assignees of each open ticket with high priority". In the editor choose **matches, every day or week**.
+
+```json
+{"event": "schedule", "weekday": 0}
+```
+
+- `weekday` is 0 for Monday to 6 for Sunday; `null`, or leaving it out, is every day.
+- It needs at least one condition, or it would act on every record each time: `400` without one.
+- It runs from 8:00 in the org's time zone and looks at each record once that day. It looks at up to 500
+  records and does up to 100 runs each time the job runs, so a long list takes several passes, and a record
+  changed after it was looked at waits for the next time.
+- Each match is a run of its own. A rule that notifies sends one notification per record, not a summary.
+- As [on a date](#on-a-date), a day nothing ran is not made up for, `stop_processing` does nothing,
+  `wait_hours` is a `400`, and the same job has to run.
 
 ### What sets a rule off
 
@@ -145,6 +257,7 @@ nothing off.
   with an active "lead created: create a task" rule creates no tasks.
 - **The `seed_data` management command**, which fills an org with demo records.
 - **Bulk ticket edits** (`POST /api/cases/bulk/update/`). Closing 200 tickets at once runs no rules.
+  Bulk edits of leads, contacts, accounts, deals and tasks do run them, once per record.
 - **Bulk database operations that skip save signals**: queryset `update()`, `bulk_create()` and
   `bulk_update()`, such as the moves inside a ticket merge or unmerge, and the renumbering of a
   board column's other cards when one is dropped between them. Webhooks do not see them either.
@@ -186,7 +299,8 @@ and then applied. A rule's actions run in order inside one transaction, so a lat
 an earlier one did: assign someone, then notify the record's assignees, and the notice reaches the
 new assignee.
 
-`{name}` is the only placeholder, in task titles and notify messages. It is replaced by the
+`{name}` is the only placeholder, in task titles and notify messages (a
+[button](#buttons-on-a-record) adds `{answer}`). It is replaced by the
 record's display name as plain text; nothing a tenant writes is rendered as a template, markdown or
 HTML, so a record named `<img onerror=...>` shows as those characters.
 
@@ -216,6 +330,20 @@ copied. A target with no parent (a deal with no account) is a skipped step, not 
 in turn, skipping anyone no longer active. Either way the record's current assignees are
 **replaced**. The rotation's place is kept per action, so two rotating actions do not share a turn.
 Newly assigned people get the module's usual assignment email.
+
+### Add or remove tags
+
+```json
+{"type": "change_tags", "add": ["<tag id>"], "remove": ["<tag id>"]}
+```
+
+Both lists are required, at least one names a tag, and each takes up to 20. The record's other tags
+stay as they are. It works on leads, contacts, accounts, deals, tickets and tasks, with the tags
+the catalogue lists under `tags`. When nothing would change, the step is skipped. Changing tags does
+not set off other rules.
+
+Merging a tag into another moves the rules that use it to the tag that is kept. Archiving a tag a
+rule uses makes the rule **Needs attention** until another tag is chosen or the tag is restored.
 
 ### Create a task
 
@@ -297,12 +425,15 @@ open this deal"); when nobody is left the step is skipped, not failed. Admins ca
 ## How a run happens
 
 - **Order.** For each change, every matching switched-on rule of the org on that object runs, in
-  list order. There is no "stop here".
+  list order. A matching rule with `stop_processing` ends the list for that change, whether its run
+  is done, failed or over the hourly limit. Changes its own writes make still set off rules. A rule
+  acts on a record once per chain, so a stop rule that has already acted does not end the list when
+  a later rule changes that record again.
 - **One rule, one transaction.** If any of a rule's steps fails, that rule's writes roll back, the
   run is recorded as failed with the step's reason, and the next rule still runs. Emails and
   webhooks are sent only once the rule's transaction commits. A broken rule never blocks or undoes
   the save that set it off.
-- **Who it acts as.** The rule's owner. Records it creates and fields it sets are credited to the
+- **Who it acts as.** The rule's owner, or for a button the person who clicked. Records it creates and fields it sets are credited to the
   owner, not to whoever saved the record (and not left blank on an anonymous web form), and the
   activity feed notes the rule's name beside the change.
 - **Chains.** A rule's own writes are changes too and can set off other rules, up to 3 deep. A rule
@@ -315,7 +446,8 @@ open this deal"); when nobody is left the step is skipped, not failed. Admins ca
 - **Failures reach a person.** When a run fails, the rule's owner gets an in-app notice, at most
   once a day per rule.
 
-Rules do not need the Celery worker to run. Their emails and webhook deliveries do, as elsewhere in
+Rules do not need the Celery worker to run, except those that
+[wait](#waiting-before-acting) or act [on a date](#on-a-date) or [a schedule](#on-a-schedule). Their emails and webhook deliveries do, as elsewhere in
 the app; see [Email and Celery](../self-hosting/email-and-celery.md).
 
 ## Limits
@@ -326,6 +458,7 @@ The same on every install:
 | --- | --- |
 | Conditions per rule | 20 |
 | Actions per rule | 10 |
+| Longest wait before acting | 90 days |
 | Records one action may touch | 100 (more fails the step rather than doing part of it) |
 | Chain depth | 3 |
 | Runs per org per hour | 1,000 |
@@ -415,12 +548,13 @@ the rule or record they concern.
 
 ## API
 
-All under `/api/automation/`, admin only, from a signed-in session:
+All under `/api/automation/`, from a signed-in session, and admin only except the two `buttons/`
+routes:
 
 | Method and path | Does |
 | --- | --- |
-| `GET catalogue/` | objects with their fields, parents and links; operators; action types; the org's active members; its Signed JSON webhooks; the condition and action limits |
-| `GET rules/` | the org's rules, each with `status`, `status_text`, `runs_7d` and `failures_7d` |
+| `GET catalogue/` | objects with their fields, date fields, parents, links and extra triggers; operators; action types; the org's active members; its Signed JSON webhooks; its active tags; the condition, action and wait limits |
+| `GET rules/` | the org's rules, each with `status`, `status_text`, `runs_7d`, `failures_7d` and `waiting` |
 | `POST rules/` | create, at the end of the list |
 | `GET rules/<id>/` | one rule |
 | `PATCH rules/<id>/` | change it (there is no `PUT`) |
@@ -428,6 +562,12 @@ All under `/api/automation/`, admin only, from a signed-in session:
 | `POST rules/<id>/try/` | the steps a run would take on one record, writing nothing |
 | `GET rules/<id>/runs/` | its runs, newest first, `limit`/`offset` paginated |
 | `POST rules/reorder/` | a new list order: `{"ids": [...]}`; rules not named keep their order after the named ones |
+| `GET buttons/?object=<key>&record=<id>` | the buttons the caller may click on that record: `id`, `label`, `confirm`, `ask`. Empty when they cannot edit it |
+| `POST buttons/<id>/click/` | run the button on `{"record_id": "<id>", "answer": "..."}` as the caller |
+
+A click answers `{"status": "done"}`, or a `detail` sentence: `403` when the caller cannot edit the
+record, `404` when the record or the button is not there for them, `409` when an action failed and
+nothing was changed, `429` when it was clicked too often. A missing answer is a `400`.
 
 Another org's id answers `404`.
 
@@ -501,7 +641,9 @@ A run, as `GET rules/<id>/runs/` returns it:
       ],
       "skipped_count": 0,
       "depth": 1,
-      "triggered_by": null
+      "answer": "",
+      "triggered_by": null,
+      "clicked_by": null
     }
   ]
 }

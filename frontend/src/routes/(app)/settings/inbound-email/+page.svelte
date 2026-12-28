@@ -21,13 +21,13 @@
    * off, a provider the webhook does not implement, and an address not yet
    * connected (no SNS pin, or no stored webhook secret).
    */
-  import { enhance } from '$app/forms';
+  import { enhance } from '#lib/enhance.js';
   import PageHeader from '#lib/v2/components/PageHeader.svelte';
   import SettingsCrumb from '#lib/v2/components/SettingsCrumb.svelte';
   import Pill from '#lib/v2/components/Pill.svelte';
   import SettingsFormPanel from '#lib/v2/components/SettingsFormPanel.svelte';
   import ConfirmAction from '#lib/v2/components/ConfirmAction.svelte';
-  import { count, relativeDays } from '#lib/v2/format.js';
+  import { count, plural, relativeDays } from '#lib/v2/format.js';
   import { MAILBOX_PROVIDER_LABEL, PRIORITY_TONE } from '#lib/v2/enums.js';
   import { missingOption, inactiveOptionLabel } from '#lib/v2/pickers.js';
   import { sourceLabel, sourceOptions } from '#lib/v2/lead-sources.js';
@@ -117,8 +117,10 @@
   {#snippet crumb()}<SettingsCrumb />{/snippet}
   {#snippet sub()}
     <span class="v2-num">{count(delivering)}</span> of
-    <span class="v2-num">{count(totals.count)}</span> addresses working{#if ticketsOn}
-      · <span class="v2-num">{count(totals.cases_last_30d)}</span> tickets in the last 30 days
+    <span class="v2-num">{count(totals.count)}</span>
+    {plural(totals.count, 'address', 'addresses')} working{#if ticketsOn}
+      · <span class="v2-num">{count(totals.cases_last_30d)}</span>
+      {plural(totals.cases_last_30d, 'ticket', 'tickets')} in the last 30 days
     {/if}
   {/snippet}
   {#snippet actions()}
@@ -233,9 +235,9 @@
               {@const setupUrl =
                 current === 'new' ? null : webhookSetupUrl(provider, current.id, data.api_base)}
               <div class="v2-field">
-                <label for="m-secret"
-                  >{provider === 'postmark' ? 'Basic-auth password' : 'Webhook signing key'}</label
-                >
+                <label for="m-secret">
+                  {provider === 'postmark' ? 'Basic-auth password' : 'Webhook signing key'}
+                </label>
                 <input
                   id="m-secret"
                   class="v2-input"
@@ -384,6 +386,27 @@
             {/if}
           </div>
 
+          <div class="v2-field" hidden={creates === 'leads'}>
+            <label for="m-ack">Automatic reply</label>
+            <input type="hidden" name="send_acknowledgment" value="false" />
+            <label
+              style="display:flex;gap:8px;align-items:center;min-height:var(--v2-tap);font-weight:400"
+            >
+              <input
+                id="m-ack"
+                type="checkbox"
+                name="send_acknowledgment"
+                value="true"
+                checked={current !== 'new' && current.send_acknowledgment}
+              />
+              Email the sender their ticket number when a new ticket opens
+            </label>
+            <p class="v2-hint">
+              Replies to an existing ticket, automatic mail and no-reply addresses are not answered,
+              and one sender gets at most 5 a day.
+            </p>
+          </div>
+
           {#if current === 'new'}
             <div class="v2-field">
               <label for="m-active">Active</label>
@@ -415,13 +438,13 @@
       <div class="v2-mbx-banner">
         <MailWarning size={17} style="color:var(--v2-clay);flex:none;margin-top:1px" />
         <div>
-          <div style="font-weight:600;font-size:13px">
+          <div style="font-weight:600;font-size:var(--v2-text-md)">
             {silent.map((m) => m.address).join(', ')}
             {silent.length === 1
               ? 'is switched on and creates nothing'
               : 'are switched on and create nothing'}
           </div>
-          <p class="v2-sub" style="font-size:12px;margin:4px 0 0;line-height:1.5">
+          <p class="v2-sub" style="font-size:var(--v2-text-sm);margin:4px 0 0;line-height:1.5">
             Mail keeps arriving and nothing bounces, so anyone writing there gets no ticket and no
             error, just silence. Each address says below what is stopping it.
           </p>
@@ -441,36 +464,39 @@
         )}
         {@const dropped = dropSummary(m)}
         {@const atLimit = limitNotice(m.limit_reached, data.daily_limit)}
-        <div class="v2-card v2-mbx" style="opacity:{state === 'live' ? 1 : 0.68}">
-          <div style="flex:1;min-width:0">
+        <div class="v2-card v2-mbx" class:v2-off={state !== 'live'}>
+          <div style="flex:1 1 220px;min-width:0">
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-              <b style="font-size:13.5px;overflow-wrap:anywhere">{m.address}</b>
+              <b style="font-size:var(--v2-text-md);overflow-wrap:anywhere">{m.address}</b>
               <Pill tone={deliveryTone(state)}>{deliveryLabel(state, m.creates)}</Pill>
             </div>
-            <div class="v2-sub" style="font-size:11.5px;margin-top:4px">
+            <div class="v2-sub" style="font-size:var(--v2-text-xs);margin-top:4px">
               {m.is_generated ? 'Made by this server' : MAILBOX_PROVIDER_LABEL[m.provider]} ·
               {#if m.creates === 'leads'}
                 last mail {relativeDays(m.last_received_at)}
               {:else if m.cases_last_30d}
-                <span class="v2-num">{count(m.cases_last_30d)}</span> tickets in 30 days · last mail
+                <span class="v2-num">{count(m.cases_last_30d)}</span>
+                {plural(m.cases_last_30d, 'ticket', 'tickets')} in 30 days · last mail
                 {relativeDays(m.last_received_at)}
               {:else}
                 no tickets in 30 days · last mail {relativeDays(m.last_received_at)}
               {/if}
             </div>
             {#if dropped}
-              <div class="v2-sub" style="font-size:11.5px;margin-top:4px">{dropped}</div>
+              <div class="v2-sub" style="font-size:var(--v2-text-xs);margin-top:4px">{dropped}</div>
             {/if}
             {#if atLimit}
               <p
                 class="v2-sub"
-                style="font-size:11.5px;margin:6px 0 0;line-height:1.5;color:var(--v2-clay)"
+                style="font-size:var(--v2-text-xs);margin:6px 0 0;line-height:1.5;color:var(--v2-clay)"
               >
                 {atLimit}
               </p>
             {/if}
             {#if why}
-              <p class="v2-sub" style="font-size:11.5px;margin:6px 0 0;line-height:1.5">{why}</p>
+              <p class="v2-sub" style="font-size:var(--v2-text-xs);margin:6px 0 0;line-height:1.5">
+                {why}
+              </p>
             {/if}
 
             <!-- What a ticket from here starts out as. These are the defaults
@@ -499,6 +525,9 @@
                 <span class="v2-sub">
                   {m.default_assignee ? `assigned to ${m.default_assignee.name}` : 'then routed'}
                 </span>
+                {#if m.send_acknowledgment}
+                  <Pill tone="slate">Automatic reply on</Pill>
+                {/if}
               </div>
             {/if}
           </div>
@@ -552,8 +581,10 @@
       <div style="display:flex;gap:10px;align-items:flex-start">
         <KeyRound size={16} style="color:var(--v2-slate);flex:none;margin-top:2px" />
         <div>
-          <div style="font-weight:600;font-size:13px">How a delivery is proved genuine</div>
-          <p class="v2-sub" style="font-size:12.5px;margin:5px 0 0;line-height:1.5">
+          <div style="font-weight:600;font-size:var(--v2-text-md)">
+            How a delivery is proved genuine
+          </div>
+          <p class="v2-sub" style="font-size:var(--v2-text-sm);margin:5px 0 0;line-height:1.5">
             Two checks, and mail has to clear both: AWS signs each notification, and the address has
             to be pinned to the exact SNS topic it was subscribed to. The signature alone proves
             only that some AWS account sent it, so without the pin anyone who learned an address's
@@ -563,24 +594,26 @@
             refused. Only admins can see the ARN, because it carries the AWS account id.
           </p>
           {#if data.generated_domain}
-            <p class="v2-sub" style="font-size:12.5px;margin:8px 0 0;line-height:1.5">
+            <p class="v2-sub" style="font-size:var(--v2-text-sm);margin:8px 0 0;line-height:1.5">
               An address this server generated has no pin of its own: one webhook receives mail for
               every generated address and checks it against the server's own topic.
             </p>
           {/if}
-          <p class="v2-sub" style="font-size:12.5px;margin:8px 0 0;line-height:1.5">
+          <p class="v2-sub" style="font-size:var(--v2-text-sm);margin:8px 0 0;line-height:1.5">
             A Postmark or Mailgun address is proved by a secret an admin stores on it instead:
             Postmark's basic-auth password or Mailgun's signing key. With none stored, every post is
             refused. It is never readable back, here or anywhere.
           </p>
           {#if policy}
-            <p class="v2-sub" style="font-size:12.5px;margin:8px 0 0;line-height:1.5">{policy}</p>
+            <p class="v2-sub" style="font-size:var(--v2-text-sm);margin:8px 0 0;line-height:1.5">
+              {policy}
+            </p>
           {/if}
         </div>
       </div>
     </div>
 
-    <p class="v2-sub" style="font-size:11.5px;margin-top:14px">
+    <p class="v2-sub" style="font-size:var(--v2-text-xs);margin-top:14px">
       Where a new ticket goes after it is created is decided by
       <a href={resolve('settings/routing')} style="color:inherit">ticket routing</a>, not by these
       defaults.
@@ -591,6 +624,7 @@
 <style>
   .v2-mbx {
     display: flex;
+    flex-wrap: wrap;
     gap: 13px;
     align-items: flex-start;
     padding: 14px 16px;
@@ -601,7 +635,7 @@
     align-items: center;
     flex-wrap: wrap;
     margin-top: 9px;
-    font-size: 11.5px;
+    font-size: var(--v2-text-xs);
   }
   .v2-mbx-modes {
     display: flex;
@@ -612,7 +646,7 @@
     display: flex;
     gap: 8px;
     align-items: center;
-    min-height: 44px;
+    min-height: var(--v2-tap);
     font-weight: 400;
   }
   .v2-mbx-banner {

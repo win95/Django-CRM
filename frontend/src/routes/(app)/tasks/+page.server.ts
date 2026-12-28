@@ -1,10 +1,13 @@
 import { fail } from '@sveltejs/kit';
-import { listTasks, setTaskDone, FILTER_FIELDS } from '#lib/server/v2/tasks.js';
-import { readFilters, buildFilterQuery } from '#lib/server/v2/filter-params.js';
+import { listTasks, setTaskDone, TASK_STATUSES } from '#lib/server/v2/tasks.js';
+import { taskListQuery } from '#lib/server/v2/list-queries.js';
 import { getOrgPeopleAndTeams, resolveMe } from '#lib/server/v2/org-people.js';
+import { getTags } from '#lib/server/v2/tags.js';
 import { isOrgAdmin } from '#lib/admin.js';
 import { apiStatus } from '#lib/api-errors.js';
 import { readableError } from '#lib/server/v2/form-errors.js';
+import { bulkActions } from '#lib/server/v2/bulk.js';
+import { listView, roomyPage } from '#lib/server/v2/list-view.js';
 import type { Actions, PageServerLoad } from './$types';
 
 /**
@@ -19,36 +22,40 @@ export const load: PageServerLoad = async (event) => {
   const { url, locals } = event;
   const showAll = url.searchParams.get('all') === '1';
 
-  const filters = readFilters(url, 'tasks');
-  const params = buildFilterQuery(FILTER_FIELDS, filters);
-  const search = url.searchParams.get('q');
-  if (search) params.set('search', search);
+  const params = roomyPage(taskListQuery(url));
+  // An explicit `?status=` asks for something other than the to-do list.
+  const explicitStatus = params.has('status');
+  // Asked for, not filtered out afterwards: finished tasks would use up the page
+  // and leave open ones unshown. The totals still count both.
+  if (!showAll && !explicitStatus) {
+    for (const status of TASK_STATUSES) {
+      if (status !== 'Completed') params.append('status', status);
+    }
+  }
 
-  const [{ results, totals, owners }, orgPeople] = await Promise.all([
+  const [{ results, totals, owners }, orgPeople, tagList] = await Promise.all([
     listTasks(event, params),
-    getOrgPeopleAndTeams(event.cookies)
+    getOrgPeopleAndTeams(event.cookies),
+    // Only the bulk bar's tag pickers; losing them should not cost the list.
+    getTags(event).catch(() => ({ tags: [] }))
   ]);
 
-  // `all=1` and an explicit `?status=` both mean the viewer asked for something
-  // other than the to-do list, so the open-only strip stands down for either.
-  // Without this, `status=Completed` fetches the completed tasks and then
-  // drops all of them, and the page reads as "you have none".
-  const explicitStatus = Boolean(filters.status);
-
   return {
-    // Filtered here rather than with `?status=` alone, because the totals the
-    // header reads have to cover both; "3 of 11 open" needs the 11.
-    tasks: showAll || explicitStatus ? results : results.filter((task) => !task.is_done),
+    tasks: results,
     totals,
     owners,
+    view: listView(event, 'tasks', ['planner', 'table']),
     showAll,
     people: orgPeople.people,
+    teams: orgPeople.teams,
+    tags: tagList.tags ?? [],
     meId: resolveMe(orgPeople.people, locals.user?.email),
     canDelete: isOrgAdmin(locals.profile)
   };
 };
 
-export const actions: Actions = {
+export const actions = {
+  ...bulkActions('/tasks'),
   /**
    * Tick a row off, or put it back.
    *
@@ -76,4 +83,4 @@ export const actions: Actions = {
     }
     return { done };
   }
-};
+} satisfies Actions;

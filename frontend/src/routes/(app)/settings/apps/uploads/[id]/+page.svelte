@@ -5,7 +5,8 @@
    * Install or Update. Every label comes from the uploaded file and is shown
    * as text.
    */
-  import { enhance, type SubmitFunction } from '$app/forms';
+  import type { SubmitFunction } from '$app/forms';
+  import { enhance } from '#lib/enhance.js';
   import { resolve } from '$app/paths';
   import NextAction from '#lib/v2/components/NextAction.svelte';
   import KeyReveal from '#lib/v2/components/KeyReveal.svelte';
@@ -176,7 +177,7 @@
   .own-box {
     padding: 14px 16px;
     margin-bottom: 14px;
-    font-size: 13px;
+    font-size: var(--v2-text-md);
   }
   .own-h {
     font-size: 14px;
@@ -187,7 +188,7 @@
     margin: 0;
   }
   .own-line {
-    font-size: 12.5px;
+    font-size: var(--v2-text-sm);
     margin: 4px 0 0;
     line-height: 1.5;
   }
@@ -197,23 +198,23 @@
   .own-warn {
     border: 1px solid color-mix(in srgb, var(--v2-clay) 40%, var(--v2-line));
     background: color-mix(in srgb, var(--v2-clay) 8%, transparent);
-    border-radius: 8px;
+    border-radius: 6px;
     padding: 12px 14px;
-    font-size: 13px;
+    font-size: var(--v2-text-md);
     font-weight: 600;
     margin: 0 0 6px;
   }
   .own-items {
     margin: 0;
     padding-left: 18px;
-    font-size: 12.5px;
+    font-size: var(--v2-text-sm);
     line-height: 1.6;
   }
   .own-items li {
     overflow-wrap: anywhere;
   }
   .own-effect {
-    font-size: 11px;
+    font-size: var(--v2-text-xs);
   }
   .own-effect::before {
     content: ' · ';
@@ -234,8 +235,8 @@
     display: flex;
     gap: 10px;
     align-items: center;
-    min-height: 44px;
-    font-size: 13px;
+    min-height: var(--v2-tap);
+    font-size: var(--v2-text-md);
   }
   .own-buttons {
     display: flex;

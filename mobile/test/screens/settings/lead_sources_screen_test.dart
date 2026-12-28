@@ -1,3 +1,4 @@
+import 'package:bottle_crm/core/theme/theme.dart';
 import 'package:bottle_crm/data/models/lead_source.dart';
 import 'package:bottle_crm/providers/auth_provider.dart';
 import 'package:bottle_crm/providers/lead_sources_provider.dart';
@@ -44,7 +45,7 @@ void main() {
           isOrgAdminProvider.overrideWithValue(admin),
           leadSourcesProvider.overrideWith(() => fake),
         ],
-        child: const MaterialApp(home: LeadSourcesScreen()),
+        child: MaterialApp(theme: AppTheme.light, home: LeadSourcesScreen()),
       ),
     );
     await tester.pumpAndSettle();
@@ -102,13 +103,46 @@ void main() {
     expect(fake.moves, [('call', 1)]);
   });
 
+  testWidgets('an admin gives a source its own reminder', (tester) async {
+    final fake = await pump(
+      tester,
+      given: const LeadSourcesAnswer(
+        sources: [
+          LeadSource(id: 's1', key: 'call', label: 'Call', hasReminder: true),
+        ],
+      ),
+    );
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('As for the organization'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('5 minutes').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(fake.edits, [('s1', 'Call', 5)]);
+  });
+
+  testWidgets('a server without source reminders is offered a rename only', (
+    tester,
+  ) async {
+    final fake = await pump(tester);
+    await tester.tap(find.text('Edit').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Waiting reminder'), findsNothing);
+    await tester.enterText(find.byType(TextField), 'Phoned');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(fake.edits, [('s1', 'Phoned', null)]);
+  });
+
   testWidgets('a member reads the list and is offered no write', (
     tester,
   ) async {
     await pump(tester, admin: false);
     expect(find.text('Call'), findsOneWidget);
     expect(find.byTooltip('New source'), findsNothing);
-    expect(find.text('Rename'), findsNothing);
+    expect(find.text('Edit'), findsNothing);
     expect(find.text('Retire'), findsNothing);
   });
 
@@ -119,7 +153,7 @@ void main() {
     expect(find.textContaining('fixed list of lead sources'), findsOneWidget);
     expect(find.text('Campaign'), findsOneWidget);
     expect(find.byTooltip('New source'), findsNothing);
-    expect(find.text('Rename'), findsNothing);
+    expect(find.text('Edit'), findsNothing);
   });
 }
 
@@ -130,6 +164,13 @@ class _FakeSources extends LeadSourcesNotifier {
   final List<String> added = [];
   final List<(String, bool)> activations = [];
   final List<(String, int)> moves = [];
+  final List<(String, String, int?)> edits = [];
+
+  @override
+  Future<String?> edit(LeadSource source, String label, int? reminder) async {
+    edits.add((source.id, label, reminder));
+    return null;
+  }
 
   @override
   Future<LeadSourcesAnswer> build() async => answer;

@@ -362,7 +362,7 @@ def remove_users(removed_users_list, team_id, org_id=None):
 @shared_task
 def update_team_users(team_id, org_id=None):
     """Put every active member of a team on each of the team's records."""
-    from leads.alerts import quiet
+    from common.alerts import quiet
 
     set_rls_context(org_id)
     try:
@@ -430,6 +430,58 @@ def purge_read_notifications(days=NOTIFICATION_PURGE_DAYS):
 
 
 @shared_task
+def purge_recycle_bin():
+    """Delete for good what has been in an org's recycle bin too long."""
+    from common.recycle_bin import sweep
+
+    purged = 0
+    try:
+        for org_id in Org.objects.values_list("id", flat=True).iterator():
+            set_rls_context(org_id)
+            try:
+                purged += sweep(org_id)
+            except Exception:
+                logger.exception("Could not empty the recycle bin of org %s", org_id)
+    finally:
+        clear_rls_context()
+    return purged
+
+
+@shared_task
+def purge_deleted_accounts():
+    """Delete for good the accounts whose 30 days are over."""
+    from common.account_deletion import purge_due
+
+    return purge_due()
+
+
+@shared_task
+def send_account_deletion_email(to, subject, paragraphs, button=None):
+    """One email about a deleted account. ``button`` is ``[label, path]``."""
+    label, path = button or (None, None)
+    msg = EmailMessage(
+        # An org name can hold a line break, which a header refuses.
+        " ".join(subject.split()),
+        render_to_string(
+            "account_deletion_email.html",
+            {
+                "subject": subject,
+                "paragraphs": paragraphs,
+                "button_label": label,
+                "button_url": frontend_url(path) if path else None,
+            },
+        ),
+        from_email=settings.DEFAULT_FROM_EMAIL,
+        to=[to],
+    )
+    msg.content_subtype = "html"
+    try:
+        msg.send()
+    except (ClientError, OSError):
+        logger.exception("Failed to send an account deletion email")
+
+
+@shared_task
 def flush_expired_refresh_tokens():
     """Delete refresh-token bookkeeping rows whose tokens have already expired.
 
@@ -455,3 +507,22 @@ def flush_expired_refresh_tokens():
         expired.delete()
         logger.info("Flushed %s expired refresh token records", count)
     return count
+
+
+@shared_task
+def send_daily_emails():
+    from common.daily_email import send_due
+
+    return send_due()
+
+
+@shared_task
+def recalculate_fields(org_id, target_model):
+    """Work out an org's calculated fields on every record of one type."""
+    from common import calculated
+
+    set_rls_context(org_id)
+    try:
+        calculated.recalculate(org_id, target_model)
+    finally:
+        clear_rls_context()

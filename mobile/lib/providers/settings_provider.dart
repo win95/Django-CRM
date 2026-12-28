@@ -169,6 +169,17 @@ final customFieldsProvider =
       CustomFieldsNotifier.new,
     );
 
+/// What a calculated field's formula may read, on every record type.
+final formulaFieldsProvider =
+    FutureProvider.autoDispose<List<api.FormulaField>>((ref) async {
+      final response = await ApiService().get(ApiConfig.formulaFields);
+      if (!response.success || response.data == null) {
+        throw Exception(response.message ?? 'Failed to load the fields');
+      }
+      return api.FormulaFieldsResponse.fromJson(response.data!).fields ??
+          const [];
+    });
+
 // ---------------------------------------------------------------------------
 // Macros, the saved replies
 // ---------------------------------------------------------------------------
@@ -1133,6 +1144,7 @@ class MailboxesState {
     this.count = 0,
     this.casesLast30d = 0,
     this.leadsOffered = false,
+    this.acknowledgmentOffered = false,
     this.generatedDomain,
     this.dailyLimit,
   });
@@ -1152,6 +1164,9 @@ class MailboxesState {
   /// Whether this API has lead addresses. An older one would take `creates`
   /// and quietly make a ticket address, so the form offers it only here.
   final bool leadsOffered;
+
+  /// Whether this API has the automatic reply. True with no address to tell by.
+  final bool acknowledgmentOffered;
 
   /// Where the server makes addresses itself, when it does; null otherwise.
   final String? generatedDomain;
@@ -1199,6 +1214,9 @@ class MailboxesNotifier extends AsyncNotifier<MailboxesState> {
       leadsOffered:
           body.json.containsKey('generated_domain') ||
           wire.any((row) => row.json.containsKey('creates')),
+      acknowledgmentOffered: wire.every(
+        (row) => row.sendAcknowledgment != null,
+      ),
       generatedDomain: domain,
       dailyLimit: body.dailyLimit,
     );
@@ -1266,9 +1284,6 @@ class ApprovalRulesState {
 
   /// Active rules another active rule always beats to the case.
   Set<String> get shadowed => shadowedRuleIds(rules);
-
-  /// Active rules gating closes that nobody in the org can clear.
-  int get stranding => rules.where((r) => r.clearableByNobody).length;
 }
 
 class ApprovalRulesNotifier extends AsyncNotifier<ApprovalRulesState> {

@@ -8,6 +8,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from automation.save_rules import without_rules
 from common.lookups import get_on_visible_record_or_404
 from common.models import APISettings, Attachments, Comment
 from common.permissions import HasOrgContext, is_org_admin
@@ -320,7 +321,14 @@ class CreateLeadFromSite(APIView):
             ip=client_ip(request),
             referer=referer(request),
         )
-        send_webform_submission_email.delay(str(submission.id), str(api_setting.org_id))
+        try:
+            send_webform_submission_email.delay(
+                str(submission.id), str(api_setting.org_id)
+            )
+        except Exception:
+            logger.exception(
+                "Failed to queue the email for submission %s", submission.id
+            )
 
         # Contact creation is preserved. Removing it would be a behaviour
         # change on a deprecated endpoint that live integrations may rely on.
@@ -333,6 +341,7 @@ class CreateLeadFromSite(APIView):
             status=status.HTTP_200_OK,
         )
 
+    @without_rules()
     def _attach_contact(self, api_setting, form, submission, serializer):
         if submission.lead is None:
             return

@@ -23,6 +23,7 @@ from common.modules import (
 )
 from common.object_registry import BUILT_IN, all_objects
 from common.permissions import HasOrgContext, can_mass_import, is_org_admin
+from common.token_access import only_token_readable
 from contacts.access import visible_contacts_qs
 from contacts.models import Contact
 from invoices.models import UNPAID_STATUSES, Invoice
@@ -264,11 +265,14 @@ class ApiHomeView(APIView):
         # rows the matching list shows. They differ on purpose: contacts add
         # account assignment.
         accounts = _readable(
-            Account.objects.filter(is_active=True, org=org),
+            only_token_readable(
+                "accounts", Account.objects.filter(is_active=True, org=org)
+            ),
             visible_accounts_qs(profile),
         )
         contacts = _readable(
-            Contact.objects.filter(org=org), visible_contacts_qs(profile)
+            only_token_readable("contacts", Contact.objects.filter(org=org)),
+            visible_contacts_qs(profile),
         )
         # Kept separate from `leads` because the conversion rate below needs
         # converted leads, which `leads` deliberately excludes.
@@ -382,13 +386,12 @@ class ApiHomeView(APIView):
             )
         )["total"]
 
-        # Won this month (use timezone-aware datetime for updated_at comparison)
-        now = timezone.now()
-        first_day_of_month = now.replace(
-            day=1, hour=0, minute=0, second=0, microsecond=0
-        )
+        # By close date, as sales goals count it: editing an old deal does not
+        # win it again.
+        month_start = timezone.localdate().replace(day=1)
+        next_month = (month_start + timedelta(days=32)).replace(day=1)
         won_opps = opportunities.filter(
-            stage_kind_q(WON), updated_at__gte=first_day_of_month
+            stage_kind_q(WON), closed_on__gte=month_start, closed_on__lt=next_month
         )
         won_opps_with_currency = won_opps.filter(in_org_currency)
         won_this_month = won_opps_with_currency.aggregate(
@@ -581,6 +584,7 @@ class ApiTodayView(APIView):
                             "day": serializers.CharField(),
                             "title": serializers.CharField(),
                             "meta": serializers.CharField(),
+                            "href": serializers.CharField(),
                         },
                     ),
                     "unanswered_leads": _UNANSWERED_LEADS,
@@ -851,6 +855,7 @@ class ApiTodayView(APIView):
                         "day": t.due_date.strftime("%a"),
                         "title": t.title,
                         "meta": f"Task · {t.priority}",
+                        "href": f"/tasks/{t.id}",
                     },
                 )
             )
@@ -863,6 +868,7 @@ class ApiTodayView(APIView):
                         "day": o.closed_on.strftime("%a"),
                         "title": f"{o.name} expected to close",
                         "meta": f"{stage_label(o)} · {_fmt_money(o.amount, o.currency)}",
+                        "href": f"/pipeline/{o.id}",
                     },
                 )
             )
@@ -875,6 +881,7 @@ class ApiTodayView(APIView):
                         "day": inv.due_date.strftime("%a"),
                         "title": f"{inv.invoice_title or inv.invoice_number} due",
                         "meta": _fmt_money(inv.total_amount, inv.currency),
+                        "href": f"/invoices/{inv.id}",
                     },
                 )
             )

@@ -167,6 +167,18 @@ class TaskRow extends StatelessWidget {
                       ],
                     ),
 
+                    if (_subtaskLine() case final line?) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        line,
+                        style: AppTypography.caption.copyWith(
+                          color: AppColors.textSecondary,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+
                     // Status chip + tag chips, only rendered when there's
                     // something to show. Keeps the row visually unchanged for
                     // tasks that have nothing tagged.
@@ -201,6 +213,12 @@ class TaskRow extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  String? _subtaskLine() {
+    if (task.parentId != null) return 'Part of ${task.parentTitle}';
+    if (task.subtasksTotal == 0) return null;
+    return '${task.subtasksDone} of ${task.subtasksTotal} subtasks done';
   }
 
   bool _shouldShowMetaRow() {
@@ -364,6 +382,9 @@ class TaskGroup extends StatefulWidget {
   final Function(Task)? onComplete;
   final bool initiallyExpanded;
 
+  /// Wraps each row, for the list's selection mode.
+  final Widget Function(String id, Widget row)? wrapRow;
+
   const TaskGroup({
     super.key,
     required this.title,
@@ -374,6 +395,7 @@ class TaskGroup extends StatefulWidget {
     this.onDelete,
     this.onComplete,
     this.initiallyExpanded = true,
+    this.wrapRow,
   });
 
   @override
@@ -462,7 +484,7 @@ class _TaskGroupState extends State<TaskGroup> {
         AnimatedCrossFade(
           firstChild: Column(
             children: widget.tasks.map((task) {
-              return TaskRow(
+              final row = TaskRow(
                 task: task,
                 onToggle: () => widget.onToggle?.call(task),
                 onTap: () => widget.onTap?.call(task),
@@ -471,6 +493,7 @@ class _TaskGroupState extends State<TaskGroup> {
                     ? null
                     : () => (widget.onComplete ?? widget.onToggle)?.call(task),
               );
+              return widget.wrapRow?.call(task.id, row) ?? row;
             }).toList(),
           ),
           secondChild: const SizedBox.shrink(),

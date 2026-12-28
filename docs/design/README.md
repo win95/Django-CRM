@@ -24,19 +24,55 @@ it addresses from the 2026-07-27 audit.
 >
 > These mocks predate the palette decision and still use an exploratory
 > "bottle glass" scheme (green / cobalt / amber / oxide). The v2 app uses the
-> agreed palette instead, Ember `#EA580C`, Ink `#1C1917`, Slate `#78716C`,
-> Paper `#FAFAF9`, Clay `#B45309`, Rust `#9A3412`, Moss `#3F6212`, where
-> **Ember marks only "something you can act on, or something that needs you"**:
-> never a heading, never an icon tint, never active chrome.
+> palette of bottlecrm.io instead, Accent `#C2410C`, Ink `#1C1917`, Slate `#6A635E`,
+> Clay `#A04A08`, Rust `#9A2C12`, Moss `#3F6212` on `#FAFAF9`, where
+> **Accent marks only what you can act on, and where you are**: never a heading,
+> never decoration. Slate, Clay and Rust are a shade darker than the site's, for
+> contrast at the app's smaller sizes. Older sections below call the accent Ember.
 >
 > Take the structure from this file. Take the colour from
 > `frontend/src/lib/v2/styles/v2.css`, which is the source of truth.
 
-**Type and metrics do come from this file.** On 2026-07-28 v2 was realigned to
-the reference's numbers: 14.4px base, 21.9px/640 titles, 11px sans sentence-case
-table headers, 10px sans section labels, 44px rows, 22px page padding. That
-supersedes the earlier "Page title 19px / Label 9.5px mono" note. Mono is now
-reserved for numerals only. Colour was not touched.
+**Type and metrics started from this file.** On 2026-07-28 v2 was realigned to
+the reference's numbers: 14.4px base, sans sentence-case table headers, sans
+section labels. On 2026-12-26 it moved on from them, to a
+flatter and denser look:
+
+- The page is off-white with white surfaces, and the sidebar is the site's
+  near-black in both themes. Surfaces are told
+  apart by a hairline; only a menu or a dialog has a shadow.
+- The base is 14px (15px on a phone), a title 18px, a row 38px, a control 32px
+  (44px on a phone, `--v2-tap`), page padding 24px.
+- Buttons are filled, not outlined, so an outline always means a field to type in.
+- Figures share one ruled strip (`.v2-stats`), not a card each.
+- Every list has a second layout beside its table (`ViewSwitch`), shaped by what
+  the list is for: due-date columns (`.v2-lanes`) for tasks and invoices, cards
+  (`.v2-tiles`) for accounts and contacts, a preview pane (`SplitView`) for leads
+  and tickets, stages for deals. `listView` remembers the choice per page in a cookie.
+- A record page opens with its figures (at most four, `.v2-stats`), then what is
+  planned (`NextSteps`: tick a task off or add one), then its history. A figure in
+  the strip is not repeated in the rail. A deal moves from its own page (`StagePath`).
+- A list stores its order (`rememberQueue`), so the header of any record opened
+  from it steps to the previous and next one. Today does the same across kinds of
+  record, which is what its Start button opens.
+- In a table a status is a dot and a word, not a tinted pill, and a row is one line.
+- Today fits one screen at 1440x900: every row is one line, and the bar over the
+  queue is the counts by kind, drawn to scale.
+
+Where the two differ, `v2.css` is right.
+
+**What the shared styles hold to (WCAG 2.2 AA).** A page gets these for free by
+using the tokens and classes, and loses them by writing its own values:
+
+- Text is at least 4.5:1 on its background, and the edge of a field is 3:1
+  (`--v2-control`, not `--v2-line`). Set a row back with `.v2-off`, never with
+  `opacity`, which takes its text below that.
+- Type below the base uses `--v2-text-md`, `-sm` or `-xs` (13, 12, 11px, one step
+  up on a phone; in rem, so the browser's own text size applies). Nothing is smaller than `-xs`.
+- A state is never colour alone: a goal's bar carries its words, a status its pill.
+- An avatar with no name beside it takes `labelled`.
+- The shell supplies the skip link, the `<main>` landmark and focus handling for
+  the phone menu and search, so a page adds none of them.
 
 ### Coverage
 
@@ -45,9 +81,9 @@ that were outstanding: New deal, ⌘K search, empty/error states, and mobile.
 
 Two differences are deliberate:
 
-- **Mobile** is real responsive chrome (a top bar, a four-item tab bar and a
-  FAB below 768px), not the phone-frame mock the reference draws. See
-  **Lists on a phone** below for what happens to the tables inside it.
+- **Mobile** is real responsive chrome (a top bar, and a bottom bar of four
+  lists with New in the middle, below 768px), not the phone-frame mock the
+  reference draws. See **Screen sizes** and **Lists on a phone** below.
 - **Empty and error states** are wired into the live routes rather than only
   catalogued. `/v2/+error.svelte` catches every failed load; each list renders
   `EmptyState` when it has no rows. `/v2/design/states` is the catalogue.
@@ -119,6 +155,31 @@ not carry, and why:
   `org/new`, `bounce`). Out of scope. It is a security surface, not a design
   one, and mocking a login screen is how you end up with a login screen that
   accepts mock credentials.
+
+### Screen sizes
+
+| Width | What changes |
+| --- | --- |
+| 1024px and up | The sidebar is on screen, or folded to icons (the `nav` cookie, so the server draws the right width). |
+| 769px to 1023px | An upright tablet: the sidebar becomes the drawer behind the menu button. |
+| 768px and below | A phone: the bottom bar, table rows as cards, one row of filters, and every menu rising from the bottom edge. |
+| 500px high or less | A phone on its side: the page scrolls as one, header included, as it does on any phone. |
+
+- **The sidebar** is dark in both themes and sets its own colour tokens on
+  `.v2-nav`, so a menu or avatar inside it needs nothing extra.
+- **A page header** on a phone puts the title and its actions on one line and the
+  summary under them. A record's actions take a line of their own.
+- **Touch sizes** follow the pointer as well as the width: `(pointer: coarse)`
+  gives a tablet the same 44px controls (`--v2-tap`) as a phone. No target is
+  below 24px anywhere, which is what WCAG 2.2 AA asks (2.5.8).
+- **`data-from="1280"` or `"1440"`** on a table's `th` and `td` drops that column
+  between 769px and that width, so a table gives up its least needed columns
+  before it has to scroll.
+- **`.v2-word-wide`** wraps a button's word where its icon is enough on a phone.
+  The word stays for a screen reader. **`.v2-hit`** makes an inline link's target
+  taller than its line.
+- **`dismissable`** (`#lib/v2/menu.js`) closes a `<details>` menu on Escape, on a
+  click elsewhere and once something in it is chosen.
 
 ### Lists on a phone
 

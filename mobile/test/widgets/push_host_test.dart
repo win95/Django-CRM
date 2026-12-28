@@ -1,3 +1,4 @@
+import 'package:bottle_crm/core/theme/theme.dart';
 import 'package:bottle_crm/data/models/auth_response.dart';
 import 'package:bottle_crm/providers/auth_provider.dart';
 import 'package:bottle_crm/providers/notifications_provider.dart';
@@ -102,6 +103,7 @@ void main() {
           appRouterProvider.overrideWithValue(router),
         ],
         child: MaterialApp.router(
+          theme: AppTheme.light,
           routerConfig: router,
           builder: (context, child) => PushHost(child: child!),
         ),
@@ -245,6 +247,7 @@ void main() {
             appRouterProvider.overrideWithValue(router),
           ],
           child: MaterialApp.router(
+            theme: AppTheme.light,
             routerConfig: router,
             builder: (context, child) => PushHost(child: child!),
           ),
@@ -349,6 +352,7 @@ void main() {
     Future<void> pumpPrompt(WidgetTester tester) async {
       await tester.pumpWidget(
         MaterialApp(
+          theme: AppTheme.light,
           home: Builder(
             builder: (context) => Scaffold(
               body: Center(
@@ -371,7 +375,7 @@ void main() {
       await pumpPrompt(tester);
 
       expect(
-        find.textContaining('a lead assigned to you reaches you at once'),
+        find.textContaining('tickets assigned to you reach you at once'),
         findsOneWidget,
       );
       expect(push.asked, 0);
@@ -395,7 +399,7 @@ void main() {
 
       await tester.tap(find.text('go'));
       await tester.pumpAndSettle();
-      expect(find.text('Get lead alerts'), findsNothing);
+      expect(find.text('Get alerts on this phone'), findsNothing);
     });
 
     testWidgets('is not shown once the choice is made', (tester) async {
@@ -403,13 +407,13 @@ void main() {
       PushMessaging.instance = push;
       await pumpPrompt(tester);
 
-      expect(find.text('Get lead alerts'), findsNothing);
+      expect(find.text('Get alerts on this phone'), findsNothing);
     });
 
     testWidgets('is not shown when push is unavailable', (tester) async {
       await pumpPrompt(tester);
 
-      expect(find.text('Get lead alerts'), findsNothing);
+      expect(find.text('Get alerts on this phone'), findsNothing);
     });
   });
 }

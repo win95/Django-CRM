@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
+import '../../services/marketing_consent.dart';
 import '../api/schema.g.dart' as api;
 import 'attachment.dart';
 import 'comment.dart';
@@ -121,6 +122,10 @@ class Lead {
   final String source;
   final String sourceDetail;
   final String sourceRef;
+  final Map<String, String> campaignTags;
+
+  /// Null from an API that does not keep it.
+  final MarketingConsent? consent;
   final LeadRating rating;
   final String? industry;
   final double? opportunityAmount;
@@ -156,6 +161,14 @@ class Lead {
   final bool? isUnanswered;
   final DateTime? waitingSince;
 
+  /// When the lead was first answered, and the name of who did it, from
+  /// `first_response_by_details`.
+  final DateTime? firstResponseAt;
+  final String? firstResponseBy;
+
+  /// Points from the org's scoring rules; null when none counts.
+  final int? score;
+
   const Lead({
     required this.id,
     this.title,
@@ -173,6 +186,8 @@ class Lead {
     this.source = '',
     this.sourceDetail = '',
     this.sourceRef = '',
+    this.campaignTags = const {},
+    this.consent,
     required this.rating,
     this.industry,
     this.opportunityAmount,
@@ -200,6 +215,9 @@ class Lead {
     this.isActive = true,
     this.isUnanswered,
     this.waitingSince,
+    this.firstResponseAt,
+    this.firstResponseBy,
+    this.score,
   });
 
   /// Full name combining first and last name
@@ -278,6 +296,12 @@ class Lead {
       source: w.source ?? '',
       sourceDetail: w.sourceDetail ?? '',
       sourceRef: w.sourceRef ?? '',
+      campaignTags: w.campaignTags ?? const {},
+      consent: MarketingConsent.read(
+        w.marketingConsent,
+        w.marketingConsentAt,
+        w.marketingConsentSource,
+      ),
       rating: LeadRating.fromString(w.rating),
       industry: w.industry,
       opportunityAmount: double.tryParse(w.opportunityAmount ?? ''),
@@ -314,6 +338,9 @@ class Lead {
       isActive: w.isActive ?? true,
       isUnanswered: w.isUnanswered,
       waitingSince: DateTime.tryParse(w.waitingSince ?? ''),
+      firstResponseAt: DateTime.tryParse(w.firstResponseAt ?? ''),
+      firstResponseBy: w.firstResponseByDetails?.name,
+      score: w.score,
     );
   }
 
@@ -395,6 +422,9 @@ class Lead {
     bool? isActive,
     bool? isUnanswered,
     DateTime? waitingSince,
+    DateTime? firstResponseAt,
+    String? firstResponseBy,
+    int? score,
   }) {
     return Lead(
       id: id ?? this.id,
@@ -413,6 +443,8 @@ class Lead {
       source: source ?? this.source,
       sourceDetail: sourceDetail ?? this.sourceDetail,
       sourceRef: sourceRef ?? this.sourceRef,
+      campaignTags: campaignTags,
+      consent: consent,
       rating: rating ?? this.rating,
       industry: industry ?? this.industry,
       opportunityAmount: opportunityAmount ?? this.opportunityAmount,
@@ -440,6 +472,9 @@ class Lead {
       isActive: isActive ?? this.isActive,
       isUnanswered: isUnanswered ?? this.isUnanswered,
       waitingSince: waitingSince ?? this.waitingSince,
+      firstResponseAt: firstResponseAt ?? this.firstResponseAt,
+      firstResponseBy: firstResponseBy ?? this.firstResponseBy,
+      score: score ?? this.score,
     );
   }
 

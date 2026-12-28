@@ -96,6 +96,9 @@ Success: `{"error": false, "message": "Opportunity Updated Successfully"}`.
 (`request.profile.user != self.object.created_by`, a `User`-to-`User` comparison, `:624-632`).
 Anyone else gets `403`.
 
+To change or delete up to 200 at once, see
+[Bulk edit and delete](conventions.md#bulk-edit-and-delete).
+
 ## Stages
 
 **Stages belong to a pipeline, and every org configures its own.** `DealPipeline` and `DealStage`
@@ -200,9 +203,46 @@ applies.
 code of the deal's own pipeline (anything else is a `400`; the board never moves a deal between
 pipelines, the edit form does). `above_id`/`below_id` or an explicit `kanban_order` place the card
 within the column. Access is the same rule as the detail view (admin, creator or assignee). Dragging
-into a won or lost stage stamps `closed_by` (and `closed_on` if the deal had none); dragging a closed
+into a won or lost stage stamps `closed_by` (and `closed_on` if the deal had none). Send `closed_on`
+with such a move to say which day the deal closed; with an open stage it is a `400`. Dragging a closed
 deal back to an open stage clears `closed_by`. Dragging into a won stage without an amount is a
 `400`.
+
+### Forecast
+
+`GET /api/opportunities/forecast/?month={date}` (`DealForecastView`) returns what the deals you can
+open should bring in, for nine months from three back:
+
+```json
+{
+  "this_month": "2026-12-01",
+  "months": [
+    {
+      "month": "2026-12-01",
+      "figures": {
+        "won_deals": 1,
+        "open_deals": 2,
+        "by_currency": [
+          {"currency": "USD", "won": "300.00", "expected": "950.00", "best_case": "1500.00"}
+        ]
+      }
+    }
+  ],
+  "overdue": {"won_deals": 0, "open_deals": 0, "by_currency": []},
+  "no_date": {"won_deals": 0, "open_deals": 0, "by_currency": []},
+  "people_month": "2026-12-01",
+  "people": [{"user": {"id": "...", "name": "Asha"}, "figures": {}}]
+}
+```
+
+A deal is in the month of its `closed_on`. `expected` is `won` plus each open deal's
+`amount * probability / 100`; `best_case` is `won` plus the open deals in full. `overdue` holds open
+deals from before this month and `no_date` those without a `closed_on`; neither is in any month.
+Currencies are never added together, and a deal with no amount is counted without adding money.
+
+`people` splits one month by assignee and is empty unless you are an org admin. `month` is any day of
+the month to split (this month by default); one outside the nine is a `400`. A shared deal is whole in
+each assignee's row, and `user` is `null` for deals nobody is assigned to.
 
 ## Fields
 
@@ -226,6 +266,9 @@ accept. Only `name` is required at the model level (`opportunity/models.py:46`, 
 | `source_ref` | string, at most 255 | optional | Copied from the lead at conversion |
 | `description` | text | optional | |
 | `is_active` | boolean | optional | Defaults `true` |
+
+A deal also carries a read-only `campaign_tags`, copied from the lead at conversion
+([Ads and campaigns](../features/lead-capture.md#ads-and-campaigns)).
 
 Not part of the serializer, but accepted in the same request and resolved by the view (see
 [Create an opportunity](#create-an-opportunity)): `contacts`, `tags`, `teams`, `assigned_to` (each a

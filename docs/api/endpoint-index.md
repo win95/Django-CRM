@@ -15,6 +15,9 @@ Interactive versions of the same schema are served by a running backend at
 | --- | --- |
 | `/api/accounts/` | GET, POST |
 | `/api/accounts/attachment/{id}/` | DELETE |
+| `/api/accounts/bulk/delete/` | POST |
+| `/api/accounts/bulk/ids/` | GET |
+| `/api/accounts/bulk/update/` | POST |
 | `/api/accounts/comment/{id}/` | DELETE, PATCH, PUT |
 | `/api/accounts/duplicates/` | POST |
 | `/api/accounts/export/` | GET |
@@ -23,6 +26,7 @@ Interactive versions of the same schema are served by a running backend at
 | `/api/accounts/{id}/duplicates/` | GET |
 | `/api/accounts/{id}/merge/` | POST |
 | `/api/activities/` | GET |
+| `/api/activities/history/{object_key}/{id}/` | GET |
 | `/api/api-settings/` | GET, POST |
 | `/api/api-settings/{id}/` | DELETE, GET, PATCH, PUT |
 | `/api/apps/` | GET |
@@ -31,6 +35,8 @@ Interactive versions of the same schema are served by a running backend at
 | `/api/apps/{app_id}/remove/` | POST |
 | `/api/apps/{app_id}/upgrade/` | POST |
 | `/api/attachments/{id}/download/` | GET |
+| `/api/auth/account-deletion/` | GET, POST |
+| `/api/auth/account-restore/` | POST |
 | `/api/auth/google/` | POST |
 | `/api/auth/google/callback/` | POST |
 | `/api/auth/logout/` | POST |
@@ -41,12 +47,18 @@ Interactive versions of the same schema are served by a running backend at
 | `/api/auth/profile/` | GET |
 | `/api/auth/refresh-token/` | POST |
 | `/api/auth/switch-org/` | POST |
+| `/api/automation/buttons/` | GET |
+| `/api/automation/buttons/{id}/click/` | POST |
 | `/api/automation/catalogue/` | GET |
 | `/api/automation/rules/` | GET, POST |
 | `/api/automation/rules/reorder/` | POST |
 | `/api/automation/rules/{id}/` | DELETE, GET, PATCH |
 | `/api/automation/rules/{id}/runs/` | GET |
 | `/api/automation/rules/{id}/try/` | POST |
+| `/api/automation/scoring-rules/` | GET, POST |
+| `/api/automation/scoring-rules/{id}/` | DELETE, GET, PATCH |
+| `/api/automation/validation-rules/` | GET, POST |
+| `/api/automation/validation-rules/{id}/` | DELETE, GET, PATCH |
 | `/api/boards/` | GET, POST |
 | `/api/boards/columns/{column_pk}/tasks/` | GET, POST |
 | `/api/boards/tasks/{id}/` | DELETE, PUT |
@@ -121,6 +133,9 @@ Interactive versions of the same schema are served by a running backend at
 | `/api/cases/{id}/watchers/` | GET |
 | `/api/contacts/` | GET, POST |
 | `/api/contacts/attachment/{id}/` | DELETE |
+| `/api/contacts/bulk/delete/` | POST |
+| `/api/contacts/bulk/ids/` | GET |
+| `/api/contacts/bulk/update/` | POST |
 | `/api/contacts/comment/{id}/` | DELETE, PATCH, PUT |
 | `/api/contacts/duplicates/` | POST |
 | `/api/contacts/export/` | GET |
@@ -129,8 +144,10 @@ Interactive versions of the same schema are served by a running backend at
 | `/api/contacts/{id}/` | DELETE, GET, PATCH, POST, PUT |
 | `/api/contacts/{id}/duplicates/` | GET |
 | `/api/contacts/{id}/merge/` | POST |
+| `/api/contacts/{id}/personal-data/` | GET, POST |
 | `/api/custom-fields/` | GET, POST |
 | `/api/custom-fields/{id}/` | DELETE, GET, PUT |
+| `/api/custom-fields/formula-fields/` | GET |
 | `/api/dashboard/` | GET |
 | `/api/dashboard/today/` | GET |
 | `/api/devices/` | DELETE, POST |
@@ -140,12 +157,19 @@ Interactive versions of the same schema are served by a running backend at
 | `/api/interactions/` | GET, POST |
 | `/api/interactions/{id}/` | DELETE, PATCH |
 | `/api/invoices/` | GET, POST |
+| `/api/invoices/approval-rules/` | GET, POST |
+| `/api/invoices/approval-rules/{id}/` | DELETE, PUT |
+| `/api/invoices/approvals/` | GET |
+| `/api/invoices/approvals/{id}/approve/` | POST |
+| `/api/invoices/approvals/{id}/cancel/` | POST |
+| `/api/invoices/approvals/{id}/reject/` | POST |
 | `/api/invoices/attachments/{id}/` | DELETE |
 | `/api/invoices/comments/{id}/` | DELETE, PUT |
 | `/api/invoices/estimates/` | GET, POST |
 | `/api/invoices/estimates/{id}/` | DELETE, GET, PUT |
 | `/api/invoices/estimates/{id}/convert/` | POST |
 | `/api/invoices/estimates/{id}/pdf/` | GET |
+| `/api/invoices/estimates/{id}/request-approval/` | POST |
 | `/api/invoices/estimates/{id}/send/` | POST |
 | `/api/invoices/export/` | GET |
 | `/api/invoices/from-opportunity/{opportunity_id}/` | POST |
@@ -176,7 +200,11 @@ Interactive versions of the same schema are served by a running backend at
 | `/api/invoices/{invoice_id}/payments/` | GET, POST |
 | `/api/invoices/{invoice_id}/payments/{id}/` | DELETE |
 | `/api/leads/` | GET, POST |
+| `/api/leads/ad-spend/` | DELETE, POST |
 | `/api/leads/attachment/{id}/` | DELETE |
+| `/api/leads/bulk/delete/` | POST |
+| `/api/leads/bulk/ids/` | GET |
+| `/api/leads/bulk/update/` | POST |
 | `/api/leads/comment/{id}/` | DELETE, PATCH, PUT |
 | `/api/leads/create-from-site/` | POST (deprecated; use `/api/public/forms/{org_id}/{form_id}/submit/`) |
 | `/api/leads/duplicates/` | POST |
@@ -204,6 +232,7 @@ Interactive versions of the same schema are served by a running backend at
 | `/api/leads/{id}/duplicates/` | GET |
 | `/api/leads/{id}/merge/` | POST |
 | `/api/leads/{id}/move/` | PATCH |
+| `/api/leads/{id}/personal-data/` | GET, POST |
 | `/api/macros/` | GET, POST |
 | `/api/macros/{id}/` | DELETE, GET, PATCH, PUT |
 | `/api/macros/{id}/apply/` | POST |
@@ -215,8 +244,12 @@ Interactive versions of the same schema are served by a running backend at
 | `/api/opportunities/` | GET, POST |
 | `/api/opportunities/aging-config/` | GET, PUT |
 | `/api/opportunities/attachment/{id}/` | DELETE |
+| `/api/opportunities/bulk/delete/` | POST |
+| `/api/opportunities/bulk/ids/` | GET |
+| `/api/opportunities/bulk/update/` | POST |
 | `/api/opportunities/comment/{id}/` | DELETE, PATCH, PUT |
 | `/api/opportunities/export/` | GET |
+| `/api/opportunities/forecast/` | GET |
 | `/api/opportunities/goals/` | GET, POST |
 | `/api/opportunities/goals/history/` | GET |
 | `/api/opportunities/goals/leaderboard/` | GET |
@@ -278,6 +311,9 @@ Interactive versions of the same schema are served by a running backend at
 | `/api/public/invoice/{token}/` | GET |
 | `/api/public/invoice/{token}/pdf/` | GET |
 | `/api/public/leads/{intake_id}/` | POST |
+| `/api/recycle-bin/` | GET |
+| `/api/recycle-bin/{id}/` | DELETE |
+| `/api/recycle-bin/{id}/restore/` | POST |
 | `/api/saved-views/` | GET, POST |
 | `/api/saved-views/{id}/` | DELETE, GET, PATCH |
 | `/api/search/` | GET |
@@ -287,6 +323,9 @@ Interactive versions of the same schema are served by a running backend at
 | `/api/tags/{id}/restore/` | POST |
 | `/api/tasks/` | GET, POST |
 | `/api/tasks/attachment/{id}/` | DELETE |
+| `/api/tasks/bulk/delete/` | POST |
+| `/api/tasks/bulk/ids/` | GET |
+| `/api/tasks/bulk/update/` | POST |
 | `/api/tasks/comment/{id}/` | DELETE, PATCH, PUT |
 | `/api/tasks/kanban/` | GET |
 | `/api/tasks/pipelines/` | GET, POST |

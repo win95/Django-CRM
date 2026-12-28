@@ -44,6 +44,8 @@ from common.validators import (
     validate_uuid,
 )
 from contacts.access import visible_contacts_qs
+from invoices.approvals import refusal as approval_refusal
+from invoices.approvals import standing as approval_standing
 from invoices.models import (
     UNPAID_STATUSES,
     Estimate,
@@ -63,6 +65,7 @@ from invoices.pdf import (
     generate_statement_pdf,
 )
 from invoices.permissions import (
+    delete_refusal,
     get_estimate_or_error,
     get_invoice_or_error,
     get_recurring_or_error,
@@ -603,12 +606,12 @@ class InvoiceDetailView(APIView):
             content_type=invoice_content_type,
             object_id=invoice.id,
             org=request.profile.org,
-        ).order_by("-id")
+        ).order_by("-created_at", "-id")
         comments = Comment.objects.filter(
             content_type=invoice_content_type,
             object_id=invoice.id,
             org=request.profile.org,
-        ).order_by("-id")
+        ).order_by("-created_at", "-id")
 
         cf_definitions = CustomFieldDefinition.objects.filter(
             org=request.profile.org,
@@ -1527,6 +1530,7 @@ class EstimateListView(APIView, CappedLimitOffsetPagination):
             queryset.order_by("-created_at"), request, view=self
         )
         context = _estimate_link_visibility(request.profile, results)
+        context["approvals"] = approval_standing(results, request.profile.org)
         return Response(
             {
                 "count": self.count,
@@ -1674,6 +1678,7 @@ class EstimateDetailView(APIView):
     )
     def delete(self, request, pk):
         estimate, error = get_estimate_or_error(request, pk)
+        error = error or delete_refusal(request, estimate)
         if error:
             return error
 
@@ -1708,6 +1713,13 @@ class EstimateConvertView(APIView):
         if estimate.converted_to_invoice:
             return Response(
                 {"error": True, "message": "Estimate already converted to invoice"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        unapproved = approval_refusal(estimate, "invoiced")
+        if unapproved:
+            return Response(
+                {"error": True, "message": unapproved},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -1850,6 +1862,13 @@ class EstimateSendView(APIView):
                         "sending it."
                     ),
                 },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        unapproved = approval_refusal(estimate, "sent")
+        if unapproved:
+            return Response(
+                {"error": True, "message": unapproved},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -2069,6 +2088,7 @@ class RecurringInvoiceDetailView(APIView):
     )
     def delete(self, request, pk):
         recurring, error = get_recurring_or_error(request, pk)
+        error = error or delete_refusal(request, recurring)
         if error:
             return error
 
@@ -2651,8 +2671,8 @@ class InvoiceDashboardView(APIView):
         )
 
         # Recent activity (last 30 days)
-        recent_invoices = all_invoices.filter(created_at__gte=thirty_days_ago)
-        recent_paid = all_invoices.filter(paid_at__gte=thirty_days_ago)
+        recent_invoices = all_invoices.filter(created_at__date__gte=thirty_days_ago)
+        recent_paid = all_invoices.filter(paid_at__date__gte=thirty_days_ago)
 
         recent = group_by_currency(recent_paid, revenue_30d=Sum("amount_paid"))
         group_by_currency(recent_invoices, recent, invoiced_30d=Sum("total_amount"))
@@ -2717,19 +2737,16 @@ class RevenueReportView(APIView):
         org = request.profile.org
 
         # Date range filters
-        start_date = request.GET.get("start_date")
-        end_date = request.GET.get("end_date")
+        params = request.query_params
+        start_date = date_param(params, "start_date") or (
+            timezone.localdate() - timedelta(days=365)
+        )
+        end_date = date_param(params, "end_date") or timezone.localdate()
+        if end_date < start_date:
+            raise ValidationError(
+                {"end_date": ["The end date must be on or after the start date."]}
+            )
         group_by = request.GET.get("group_by", "month")  # day, week, month, year
-
-        if not start_date:
-            start_date = timezone.localdate() - timedelta(days=365)
-        else:
-            start_date = datetime.datetime.strptime(start_date, "%Y-%m-%d").date()
-
-        if not end_date:
-            end_date = timezone.localdate()
-        else:
-            end_date = datetime.datetime.strptime(end_date, "%Y-%m-%d").date()
 
         from django.db.models.functions import (
             TruncDay,

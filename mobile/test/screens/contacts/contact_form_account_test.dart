@@ -32,7 +32,11 @@ void main() {
             : {'id': accountId, 'name': accountName},
       });
 
-  Future<_FakeContacts> open(WidgetTester tester, Contact stored) async {
+  Future<_FakeContacts> open(
+    WidgetTester tester,
+    Contact stored, {
+    bool isNew = false,
+  }) async {
     final fake = _FakeContacts(stored);
     await tester.pumpWidget(
       ProviderScope(
@@ -51,7 +55,8 @@ void main() {
                 routes: [
                   GoRoute(
                     path: 'edit',
-                    builder: (_, _) => const ContactFormScreen(contactId: 'c1'),
+                    builder: (_, _) =>
+                        ContactFormScreen(contactId: isNew ? null : 'c1'),
                   ),
                 ],
               ),
@@ -70,6 +75,25 @@ void main() {
     await tester.tap(button);
     await tester.pumpAndSettle();
   }
+
+  testWidgets('a new contact opens short, and an edit shows every field', (
+    tester,
+  ) async {
+    await open(tester, contact(), isNew: true);
+    expect(find.text('Account'), findsOneWidget);
+    expect(find.text('Department'), findsNothing);
+    await tester.ensureVisible(find.text('More details'));
+    await tester.tap(find.text('More details'));
+    await tester.pumpAndSettle();
+    expect(find.text('Department'), findsOneWidget);
+    expect(find.text('Notes'), findsOneWidget);
+    expect(find.text('More details'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox());
+    await open(tester, contact());
+    expect(find.text('Department'), findsOneWidget);
+    expect(find.text('More details'), findsNothing);
+  });
 
   testWidgets('shows and keeps a linked account the lookup does not carry', (
     tester,
@@ -106,6 +130,40 @@ void main() {
 
     await save(tester);
     expect(fake.updates.single['account'], isNull);
+  });
+
+  Contact agreed() => Contact.fromJson({
+    'id': 'c1',
+    'first_name': 'Ada',
+    'last_name': 'Lovelace',
+    'marketing_consent': 'given',
+    'marketing_consent_at': '2026-12-23T09:00:00Z',
+    'marketing_consent_source': 'Web form: Contact us',
+  });
+
+  testWidgets('an unchanged marketing consent is not sent', (tester) async {
+    final fake = await open(tester, agreed());
+    await save(tester);
+    expect(fake.updates.single.containsKey('marketing_consent'), isFalse);
+  });
+
+  testWidgets('a changed marketing consent is sent', (tester) async {
+    final fake = await open(tester, agreed());
+    final field = find.text('Given');
+    await tester.ensureVisible(field);
+    await tester.tap(field);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Withdrawn').last);
+    await tester.pumpAndSettle();
+    await save(tester);
+    expect(fake.updates.single['marketing_consent'], 'withdrawn');
+  });
+
+  testWidgets('an API without marketing consent shows no picker for it', (
+    tester,
+  ) async {
+    await open(tester, contact());
+    expect(find.text('Marketing consent'), findsNothing);
   });
 }
 

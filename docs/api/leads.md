@@ -64,7 +64,9 @@ Filters beyond `source` and `status`, `name`, `salutation`, `assigned_to`, `tags
 with exact match-vs-contains semantics for each, in
 [Conventions: Filtering and search](conventions.md#filtering-and-search), which uses this exact
 endpoint as its example. `?unanswered=true` keeps the leads waiting for an answer, longest wait
-first; see [Unanswered leads](#unanswered-leads).
+first; see [Unanswered leads](#unanswered-leads). `?sort=score` puts the highest
+[score](../features/lead-scoring.md) first. `?campaign=` keeps the leads whose
+`campaign_tags.utm_campaign` is exactly that text.
 
 ## Create a lead
 
@@ -167,6 +169,9 @@ client offers the action only then.
 (`request.profile.user == self.object.created_by`), anyone else gets `403`, and additionally
 requires the lead's org to match the caller's, even though `get_object` already guarantees that by
 construction.
+
+To change or delete up to 200 at once, see
+[Bulk edit and delete](conventions.md#bulk-edit-and-delete).
 
 ## Comments and attachments
 
@@ -276,6 +281,8 @@ response:
 ```json
 {
   "since": "2026-09-25",
+  "business_hours": false,
+  "business_timezone": "Asia/Kolkata",
   "rows": [
     {
       "profile": "8d6c...",
@@ -301,6 +308,11 @@ response:
 - A lead's response time is `first_response_at` minus `created_at`, on the clock, so nights and
   weekends count. **`median_seconds`** is the median over the row's leads (the middle one, or the
   mean of the middle two) in whole seconds rounded down, and null when there are none.
+- **`?business_hours=true`** counts only the hours the org is open, from its business hours and
+  holidays, so a lead answered while the org was closed took 0 seconds. `business_hours` says
+  whether that was done and `business_timezone` is the zone of those hours. Without business hours,
+  with every day closed, or with the Tickets module (which they belong to) off,
+  `business_timezone` is null and the clock is used.
 - **`within_5_minutes`** and **`within_1_hour`** are the percentage of those leads answered in at
   most five minutes and at most an hour, rounded down so that 100 means every one; 0 when there
   are none.
@@ -372,6 +384,20 @@ and how long winning takes:
   and null when there are none.
 - **`totals`** counts each of the org's leads once, whether or not anyone is assigned to it.
 - **`name`** is the member's name, or their email when the name is empty. Rows are sorted by it.
+- **`campaigns`** (from 1.52.0) counts the org's leads by `campaign_tags.utm_campaign`, for an admin;
+  null for anyone else. Each row is `{"campaign", "new_leads", "won", "lost", "win_rate", "spend",
+  "cost_per_lead", "cost_per_win"}`, with the most new leads first, 50 at most. Leads with no
+  campaign are left out. The last three are amounts of the reply's `currency`, or null without ad
+  spend for that campaign or with nothing to divide it by; a campaign that cost money and brought
+  nobody has a row too.
+
+### Ad spend
+
+New in 1.52.0, for admins; anyone else gets a `403`. `POST /api/leads/ad-spend/` takes a `.csv` or
+`.xlsx` report as the multipart field `file` and answers `{"error": false, "loaded": 42}`, the
+number of campaign days stored. A file with any wrong row stores nothing and is a `400` whose
+`message` names the row. `DELETE /api/leads/ad-spend/` removes it all (`204`). The columns it reads
+and its limits are in [What the ads cost](../features/lead-capture.md#what-the-ads-cost).
 
 Like every `/api/leads/` route it is refused while the Leads module is off
 ([Modules](modules.md)).
@@ -389,15 +415,17 @@ it became instead: `entity_type` `Contact`, `entity_id` and `link` (`/contacts/<
 `entity_name` the contact's name, and `data.source` still the lead's source.
 
 **Your switches.** `GET /api/profile/` (in `user_obj`) and `GET /api/auth/profile/` carry
-`lead_alerts_email` and `lead_alerts_push`, both `true` by default. `PATCH /api/profile/` with
-either one sets it on the caller's own profile in the token's org, and nobody else's; anything
+`lead_alerts_email` and `lead_alerts_push`, both `true` by default (from 1.66.0 beside `task_alerts_push`, `ticket_alerts_push` and
+`estimate_alerts_push`; see [Notifications](../features/notifications.md)), and from 1.56.0 `daily_email`,
+the [morning email](../features/morning-email.md). `PATCH /api/profile/` with any of them sets it on the caller's own profile in the token's org, and nobody else's; anything
 but a boolean is a `400`.
 
 **The reminder.** `GET /api/org/settings/` carries `lead_reminder_minutes`: `null` (off), `5`,
 `15`, `30` or `60`. An admin sets it with `PATCH /api/org/settings/`; any other value is a `400`
 and a member's `PATCH` is a `403`. Changing it from `null` to a value records the moment, and
 only leads whose latest enquiry (or creation) is at or after that moment are reminded about. The
-moment is not in the API.
+moment is not in the API. `lead_reminder_business_hours` (from 1.57.0, `false` by default) counts only
+the open hours of the org's business calendar.
 
 **Phones.** The phone app registers and removes its push token:
 
@@ -422,9 +450,9 @@ module switch, because contacts and deals read the same list.
 
 | Endpoint | Who | Body | Answer |
 | --- | --- | --- | --- |
-| `GET /api/leads/sources/` | any member | | `{"sources": [{"id", "key", "label", "is_active", "order"}]}`, by `order`, retired ones included. The defaults are created on first use |
+| `GET /api/leads/sources/` | any member | | `{"sources": [{"id", "key", "label", "is_active", "order", "reminder_minutes"}]}`, by `order`, retired ones included. The defaults are created on first use |
 | `POST /api/leads/sources/` | admin | `{"label"}` | `201` with the new source. The key is the label lowercased with spaces collapsed; a label whose key already exists in the org (retired or not) is `400`. At most 64 characters |
-| `PATCH /api/leads/sources/{id}/` | admin | `{"label"?, "is_active"?}` | The source. The key never changes, so existing records keep pointing at it. Another org's id is `404` |
+| `PATCH /api/leads/sources/{id}/` | admin | `{"label"?, "is_active"?, "reminder_minutes"?}` | The source. `reminder_minutes` (from 1.57.0) is `5`, `15`, `30`, `60`, or `null` for the org's own.  The key never changes, so existing records keep pointing at it. Another org's id is `404` |
 | `POST /api/leads/sources/order/` | admin | `{"keys": [...]}` | `{"sources": [...]}` in the new order. Each key at most once and all must be the org's; keys left out follow the listed ones |
 
 There is no delete: retire a source instead. A retired source stays on the records that hold it,
@@ -439,6 +467,15 @@ as None and sent `NONE`). `compaign` is read as `campaign`, and a deal's upperca
 keys.
 
 ## Fields
+
+A lead also carries a read-only `campaign_tags`: the tags on the ad or campaign link the person
+followed, such as `{"utm_source": "google", "utm_campaign": "Spring sale"}`, or `{}`. Web forms and
+webhooks fill it ([Ads and campaigns](../features/lead-capture.md#ads-and-campaigns)).
+
+`marketing_consent` is `given`, `withdrawn` or empty for not recorded (from 1.52.0). Changing it stamps
+the read-only `marketing_consent_at` and `marketing_consent_source`; sending the value it already has
+changes nothing. `?marketing_consent=` takes `given`, `withdrawn` or `none`, on the list and the CSV
+export. See [Marketing consent](../features/lead-capture.md#marketing-consent).
 
 `LeadCreateSerializer.Meta.fields` (`leads/serializer.py:178-213`) is what `POST /api/leads/`,
 `PUT /api/leads/{id}/` and `PATCH /api/leads/{id}/` accept. Every field the `Lead` model itself

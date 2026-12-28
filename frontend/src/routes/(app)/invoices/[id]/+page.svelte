@@ -1,5 +1,6 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
+  import RecordHistory from '#lib/v2/components/RecordHistory.svelte';
   import PageHeader from '#lib/v2/components/PageHeader.svelte';
   import NextAction from '#lib/v2/components/NextAction.svelte';
   import Pill from '#lib/v2/components/Pill.svelte';
@@ -7,7 +8,7 @@
   import RecordFieldInputs from '#lib/v2/components/RecordFieldInputs.svelte';
   import { money, longDate, relativeDays, daysSince } from '#lib/v2/format.js';
   import { INVOICE_STATUS_TONE, invoiceStatusLabel } from '#lib/v2/enums.js';
-  import { enhance } from '$app/forms';
+  import { enhance } from '#lib/enhance.js';
   import { ChevronRight } from '@lucide/svelte';
   import type { PageProps, SubmitFunction } from './$types';
 
@@ -52,8 +53,8 @@
       <button class="v2-btn" disabled={busy}>Duplicate</button>
     </form>
     {#if !invoice.is_settled}
-      <!-- In the header, not the rail: the rail is hidden below 1180px, and a
-           destructive action a phone cannot reach is worse than one it can.
+      <!-- In the header, not the rail: the rail drops below the page under
+           1180px, too far down for the one action an unpaid invoice needs.
 
            One condition is the whole rule. `is_settled` is Paid or Cancelled
            (SETTLED in $lib/server/v2/invoices.js), which is exactly what
@@ -66,7 +67,7 @@
   {/snippet}
 </PageHeader>
 
-<div style="display:flex;flex:1;min-height:0;overflow:hidden">
+<div class="v2-with-rail">
   <div class="v2-main">
     <div class="v2-scroll">
       <div class="v2-pad" style="padding-top:16px;padding-bottom:32px">
@@ -80,7 +81,7 @@
                schedule's, not this button's. Say so, or the click looks inert. -->
           <p
             class="v2-sub"
-            style="color:var(--v2-moss);font-size:12.5px;margin:0 0 16px;font-weight:550"
+            style="color:var(--v2-moss);font-size:var(--v2-text-sm);margin:0 0 16px;font-weight:550"
           >
             Sent to the client.
           </p>
@@ -161,7 +162,11 @@
                 </tr>
               {:else}
                 <tr>
-                  <td colspan="5" class="v2-sub" style="padding:14px 15px;font-size:12.5px">
+                  <td
+                    colspan="5"
+                    class="v2-sub"
+                    style="padding:14px 15px;font-size:var(--v2-text-sm)"
+                  >
                     No line items on this invoice.
                   </td>
                 </tr>
@@ -232,7 +237,7 @@
               <button class="v2-btn v2-btn-primary" disabled={busy}>Record</button>
             </form>
           </div>
-          <p class="v2-sub" style="text-align:right;font-size:11.5px;margin-top:6px">
+          <p class="v2-sub" style="text-align:right;font-size:var(--v2-text-xs);margin-top:6px">
             Leave the amount blank to settle the full {money(invoice.amount_due, invoice.currency)} balance.
           </p>
         {/if}
@@ -256,13 +261,18 @@
             </form>
           {:else}
             <CustomFieldsCard fields={data.customFields} />
-            <a
-              class="v2-btn v2-btn-sm inv-tap"
-              style="margin-top:10px"
-              href="{resolve(`invoices/${invoice.id}`)}?fields=edit">Edit fields</a
-            >
+            {#if data.customFieldInputs.length}
+              <a
+                class="v2-btn v2-btn-sm inv-tap"
+                style="margin-top:10px"
+                href="{resolve(`invoices/${invoice.id}`)}?fields=edit"
+              >
+                Edit fields
+              </a>
+            {/if}
           {/if}
         {/if}
+        <RecordHistory object="invoice" record={invoice} />
       </div>
     </div>
   </div>
@@ -290,7 +300,7 @@
     <a
       href={resolve(`accounts/${invoice.account.id}`)}
       class="v2-sub"
-      style="font-size:12.5px;line-height:1.65;text-decoration:none;display:block"
+      style="font-size:var(--v2-text-sm);line-height:1.65;text-decoration:none;display:block"
     >
       {invoice.account.name}
     </a>

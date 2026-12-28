@@ -18,7 +18,7 @@ trust properties, so keep them apart when reading:
 ## Building one
 
 `/settings/web-forms` in the web app, **Settings -> Web forms** in the phone app, or the API
-directly. Reading the list is open to every member of the org; creating, editing, publishing and
+directly. Reading the forms is open to every member of the org; reading submissions, creating, editing, publishing and
 deleting are refused to anyone who is not an admin (`is_org_admin`, `backend/webforms/views.py`).
 That split is deliberate: a published form is an endpoint anyone on the internet can post to, and
 every accepted post writes a lead into your org, so creating one is closer to minting a credential
@@ -79,6 +79,7 @@ From django-crm 1.13.0 a lead form assigns each new lead in one of two ways, set
 | `assignment_mode` | `person` or `rotation` |
 | `rotation_members` | Profile ids in the caller's org. A deactivated member cannot be added; one already stored is kept on save, since both clients resend the whole list |
 | `rotation_cap` | Optional, at least 1. The most open leads a member may hold before the rotation passes them over. `null` means no cap |
+| `rotation_pass_on` | From 1.57.0, `false` by default. Give a lead nobody has answered in time to the next member |
 | `rotation_last_assigned` | Read-only: the member who received the last rotated lead |
 | `rotation_members_details`, `rotation_last_assigned_details` | Read-only: `id`, `email`, `name` and `is_active` for each |
 
@@ -105,6 +106,13 @@ How the turn is chosen (`rotation_assignee` in `backend/webforms/service.py`):
   where it was. The notify list is still emailed.
 - **Only new leads rotate.** A repeat address merges into the existing lead and never changes its
   owner.
+
+**When nobody answers in time.** With `rotation_pass_on`, a lead from this form that reaches the
+org's [waiting reminder](../features/lead-alerts.md#the-waiting-reminder) goes to the next eligible
+member, who gets the new lead alert and email, and leaves the member who had it. No reminder is sent
+as well. It moves once per enquiry. It stays where it is, and the usual reminder goes out, when nobody
+else is eligible or when somebody outside the rotation is on the lead, since a person put them there.
+The org's reminder must be on.
 
 On a rotation form `assign_to` is kept but ignored, so switching back to `person` restores it. The
 new lead's `created_by` is the chosen member, or the form's creator when nobody was chosen.
@@ -146,6 +154,34 @@ the cross-origin surface down to the single submit route.
     and no tenant data, so an attacker who frames it can only submit a form that was already
     public. When the form lists allowed origins, the response also carries a
     `Content-Security-Policy: frame-ancestors` header naming them.
+
+### Which ad or campaign it came from
+
+From 1.52.0 a lead form keeps the tags on the link the visitor followed: `utm_source`,
+`utm_medium`, `utm_campaign`, `utm_term`, `utm_content`, and the ad click ids `gclid` (Google),
+`fbclid` (Meta) and `msclkid` (Microsoft). They are read from the address of the page the form is
+on, so send your ads to that page. Nothing is stored in the visitor's browser and no tracking
+script is loaded. If your site has a privacy notice, list these tags among what a form collects.
+
+- **Script embed**: nothing to set up beyond the site's origin, which this embed always needs.
+- **iframe embed**: a frame cannot see the address of the page around it. Use the script embed for
+  pages you advertise, or add the tags to the frame's own `src`.
+
+What is kept, where it shows and how it is counted is in
+[Lead capture](../features/lead-capture.md#ads-and-campaigns).
+
+### Asking for marketing consent
+
+From 1.52.0 a lead form can carry a checkbox asking whether you may send the person marketing. Write
+the wording in **Marketing checkbox** on the form's settings page (`consent_text` in the API, at most
+500 characters); leave it empty for no checkbox. The box always starts unticked and is never
+required, since an answer given in advance or as a condition is not consent. Ticket forms do not
+have one.
+
+A tick records consent on the lead with the date and the form's name, and the submission keeps the
+exact wording the person agreed to. Leaving it unticked changes nothing. A form is public and anyone
+can type another person's address, so it never undoes a withdrawal and never replaces consent
+already recorded. See [Marketing consent](../features/lead-capture.md#marketing-consent).
 
 ## Spam and abuse controls
 
@@ -209,7 +245,9 @@ route (see [Lead capture](../features/lead-capture.md#what-happens-to-an-arrivin
   mergeable set, so a returning visitor's second message is added to the lead's timeline as an
   `enquiry` [interaction](../api/interactions.md) rather than replacing the first.
 - **Every submission is stored**, accepted or rejected, which is what makes spam review and an
-  honest conversion rate possible. `GET /api/webforms/<id>/submissions/` lists them. The internal
+  honest conversion rate possible. `GET /api/webforms/<id>/submissions/` lists them, for admins only
+  from django-crm 1.45.2: they hold what visitors typed, on leads and tickets a member may not be
+  able to open. The analytics below, which are only counts, stay open to every member. The internal
   reject reason is never returned: naming the control that caught a bot is how the next bot gets
   past it.
 

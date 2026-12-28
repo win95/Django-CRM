@@ -58,7 +58,7 @@ def active_assignee(form):
     return assignee
 
 
-def rotation_assignee(form):
+def rotation_assignee(form, exclude=()):
     """The member a rotation form's next new lead goes to, or None.
 
     Call inside the transaction that inserts the lead. The form row is locked
@@ -75,6 +75,7 @@ def rotation_assignee(form):
     rather than by a stored position is what keeps the turn fair when members
     are added or removed: the cursor names a person, not a list index. When
     nobody is eligible the lead is left unassigned and the cursor stays put.
+    Nobody whose id is in `exclude` is eligible.
     """
     last_id = (
         WebForm.objects.select_for_update()
@@ -82,7 +83,9 @@ def rotation_assignee(form):
         .values_list("rotation_last_assigned_id", flat=True)
         .first()
     )
-    members = form.rotation_members.filter(org_id=form.org_id, is_active=True)
+    members = form.rotation_members.filter(org_id=form.org_id, is_active=True).exclude(
+        id__in=exclude
+    )
     if form.rotation_cap:
         members = members.annotate(
             open_leads=Count(
@@ -109,6 +112,36 @@ def rotation_assignee(form):
     return chosen
 
 
+@transaction.atomic
+def pass_on(lead):
+    """Give an unanswered `lead` to the next member of its web form's rotation.
+
+    Returns that member, or None when it stays where it is: the lead did not
+    come from a form that passes leads on, nobody else is eligible, or somebody
+    outside the rotation is on it, which means a person placed it there.
+    """
+    kind, _, form_id = (lead.external_source or "").partition(":")
+    if kind != "webform":
+        return None
+    form = WebForm.objects.filter(
+        pk=form_id,
+        org_id=lead.org_id,
+        assignment_mode=WebForm.ASSIGN_ROTATION,
+        rotation_pass_on=True,
+    ).first()
+    if form is None:
+        return None
+    holders = set(lead.assigned_to.values_list("id", flat=True))
+    if holders - set(form.rotation_members.values_list("id", flat=True)):
+        return None
+    chosen = rotation_assignee(form, exclude=holders)
+    if chosen is None:
+        return None
+    lead.assigned_to.remove(*holders)
+    lead.assigned_to.add(chosen)
+    return chosen
+
+
 def _created_by_user(form, assignee):
     """The User stamped on the created Lead's or Case's `created_by`.
 
@@ -122,7 +155,7 @@ def _created_by_user(form, assignee):
     return form.created_by
 
 
-def _receive_lead(form, values, custom_fields):
+def _receive_lead(form, values, custom_fields, campaign_tags, consent):
     """Hand a lead form's submission to `receive_lead` and return its result.
 
     Only a new lead takes a rotation turn, so the turn is taken once the
@@ -143,6 +176,8 @@ def _receive_lead(form, values, custom_fields):
             assignee=person,
             enquiry_text=values.get("description") or "",
             channel_label=f"web form {form.name}",
+            campaign_tags=campaign_tags or {},
+            consent_source=f"Web form: {form.name}" if consent else "",
         ),
         # `webforms.tasks` mails the form's notify list and the lead's owners
         # in one message, so the service sends nothing of its own.
@@ -254,6 +289,8 @@ def submit_form(
     values,
     *,
     custom_fields=None,
+    campaign_tags=None,
+    consent=False,
     ip=None,
     referer="",
     rejected=None,
@@ -265,6 +302,9 @@ def submit_form(
     name, or a ticket field), never raw request data. `custom_fields` is a
     separate map keyed by CustomFieldDefinition key, because those land in a
     JSON column rather than on an attribute.
+
+    `consent` says the visitor ticked the form's marketing checkbox; what they
+    agreed to is kept word for word with the submission.
 
     `rejected`, when set to a WebFormSubmission rejection status, records the
     attempt and writes no record at all.
@@ -291,7 +331,8 @@ def submit_form(
         case = _create_ticket(form, values, custom_fields)
         status = WebFormSubmission.ACCEPTED
     else:
-        result = _receive_lead(form, values, custom_fields)
+        consent = consent and form.asks_consent
+        result = _receive_lead(form, values, custom_fields, campaign_tags, consent)
         lead = result.lead
         status = (
             WebFormSubmission.ACCEPTED
@@ -302,6 +343,8 @@ def submit_form(
     payload = dict(values)
     if custom_fields:
         payload["custom_fields"] = dict(custom_fields)
+    if lead and consent:
+        payload["marketing_consent"] = form.consent_text
 
     return WebFormSubmission.objects.create(
         org=form.org,

@@ -21,9 +21,11 @@
    * the board never claims a move the backend didn't make.
    */
   import { dndzone, type DndEvent } from 'svelte-dnd-action';
+  import { TOUCH_HOLD_MS } from '#lib/v2/board-drag.js';
   import { flip } from 'svelte/animate';
   import { refreshAll } from '$app/navigation';
-  import { deserialize, enhance } from '$app/forms';
+  import { deserialize } from '$app/forms';
+  import { enhance } from '#lib/enhance.js';
   import PageHeader from '#lib/v2/components/PageHeader.svelte';
   import SectionTabs from '#lib/v2/components/SectionTabs.svelte';
   import Pill from '#lib/v2/components/Pill.svelte';
@@ -169,6 +171,7 @@
       <form method="GET" class="v2-board-form">
         <select
           name="board"
+          aria-label="Board"
           class="v2-btn v2-board-select"
           value={data.board?.id}
           onchange={(e) => e.currentTarget.form?.requestSubmit()}
@@ -224,6 +227,7 @@
         <input
           class="v2-input"
           name="name"
+          aria-label="Board name"
           placeholder="Board name"
           maxlength="255"
           required
@@ -293,7 +297,11 @@
 
         <div
           class="v2-lane-body"
-          use:dndzone={{ items: lane.cards, flipDurationMs: FLIP_MS }}
+          use:dndzone={{
+            items: lane.cards,
+            flipDurationMs: FLIP_MS,
+            delayTouchStart: TOUCH_HOLD_MS
+          }}
           onconsider={(e: CardDrag) => onConsider(lane, e)}
           onfinalize={(e: CardDrag) => onFinalize(lane, e)}
         >
@@ -305,7 +313,9 @@
               animate:flip={{ duration: FLIP_MS }}
               style="opacity:{done ? 0.65 : 1}"
             >
-              <div style="font-weight:600;letter-spacing:-0.012em;line-height:1.3;font-size:13px">
+              <div
+                style="font-weight:600;letter-spacing:-0.012em;line-height:1.3;font-size:var(--v2-text-md)"
+              >
                 {t.title}
               </div>
               {#if t.account}
@@ -313,9 +323,9 @@
               {/if}
 
               <div style="margin-top:9px;display:flex;gap:5px;flex-wrap:wrap">
-                <Pill tone={BOARD_PRIORITY_TONE[t.priority]}
-                  >{BOARD_PRIORITY_LABEL[t.priority]}</Pill
-                >
+                <Pill tone={BOARD_PRIORITY_TONE[t.priority]}>
+                  {BOARD_PRIORITY_LABEL[t.priority]}
+                </Pill>
                 {#if overdue}
                   <Pill tone="rust">{daysSince(t.due_date)}d late</Pill>
                 {/if}
@@ -324,14 +334,14 @@
               <div class="v2-deal-card-foot">
                 {#if t.assigned_to.length}
                   {#each t.assigned_to as p (p.id)}
-                    <Avatar name={p.name} size={21} />
+                    <Avatar name={p.name} size={26} labelled />
                   {/each}
                 {:else}
                   <!-- Named, not an empty slot. A blank reads as a rendering gap. -->
-                  <span class="v2-sub" style="font-size:11.5px">Unassigned</span>
+                  <span class="v2-sub" style="font-size:var(--v2-text-xs)">Unassigned</span>
                 {/if}
                 {#if t.due_date}
-                  <span class="v2-sub" style="margin-left:auto;font-size:11.5px">
+                  <span class="v2-sub" style="margin-left:auto;font-size:var(--v2-text-xs)">
                     {done ? 'done ' : ''}{shortDate(done ? t.completed_at : t.due_date)}
                   </span>
                 {/if}
@@ -379,6 +389,7 @@
             <input
               class="v2-input v2-lane-add-input"
               name="title"
+              aria-label="Card title"
               placeholder="Card title"
               required
               autofocus
@@ -387,10 +398,16 @@
             <textarea
               class="v2-input v2-lane-add-input"
               name="description"
+              aria-label="Description"
               placeholder="Description (optional)"
               rows="2"
               disabled={addCardBusy}></textarea>
-            <select class="v2-input v2-lane-add-input" name="priority" disabled={addCardBusy}>
+            <select
+              class="v2-input v2-lane-add-input"
+              name="priority"
+              aria-label="Priority"
+              disabled={addCardBusy}
+            >
               {#each Object.entries(BOARD_PRIORITY_LABEL) as [value, label] (value)}
                 <option {value} selected={value === 'medium'}>{label}</option>
               {/each}
@@ -459,6 +476,7 @@
               <input
                 class="v2-input v2-lane-add-input"
                 name="name"
+                aria-label="Column name"
                 placeholder="Column name"
                 required
                 autofocus
@@ -510,7 +528,7 @@
 <!-- `tasks.Task` and `tasks.BoardTask` are separate tables. Nothing about the
      word "task" suggests that, and everyone assumes a card here is also a task
      there, so it is said once, in the open. -->
-<p class="v2-sub v2-pad" style="font-size:11.5px;padding-bottom:14px;flex:none;margin:0">
+<p class="v2-sub v2-pad" style="font-size:var(--v2-text-xs);padding-bottom:14px;flex:none;margin:0">
   Cards on a board are separate records from the
   <a href={resolve('tasks')} style="color:inherit">task list</a>. A card here does not appear there,
   and completing one does not complete the other.
@@ -528,7 +546,7 @@
     display: flex;
     align-items: center;
     gap: 5px;
-    font-size: 11px;
+    font-size: var(--v2-text-xs);
     color: var(--v2-clay);
     padding: 0 3px 8px;
     flex: none;
@@ -536,7 +554,7 @@
   /* An empty lane still has to be a drop target, so give the body room even
      with no cards in it. */
   .v2-lane-body {
-    min-height: 44px;
+    min-height: var(--v2-tap);
   }
   .v2-card-drag {
     cursor: grab;
@@ -545,7 +563,7 @@
     cursor: grabbing;
   }
   .v2-lane-empty {
-    font-size: 12px;
+    font-size: var(--v2-text-sm);
     padding: 2px 3px 0;
     color: var(--v2-slate);
     flex: none;
@@ -554,11 +572,11 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: 12px;
+    font-size: var(--v2-text-sm);
     color: var(--v2-rust);
     background: color-mix(in srgb, var(--v2-rust) 8%, transparent);
     border: 1px solid color-mix(in srgb, var(--v2-rust) 24%, transparent);
-    border-radius: 7px;
+    border-radius: 6px;
     padding: 7px 10px;
   }
   .v2-empty {
@@ -580,7 +598,7 @@
     margin-top: 8px;
     padding-top: 8px;
     border-top: 1px solid var(--v2-line-soft);
-    font-size: 11px;
+    font-size: var(--v2-text-xs);
     color: var(--v2-clay);
     line-height: 1.4;
   }
@@ -591,14 +609,15 @@
     align-items: center;
     gap: 5px;
     width: 100%;
+    min-height: var(--v2-tap);
     margin-top: 6px;
     padding: 7px 8px;
     border: 0;
-    border-radius: 7px;
+    border-radius: 6px;
     background: none;
     color: var(--v2-slate);
     font: inherit;
-    font-size: 12.5px;
+    font-size: var(--v2-text-sm);
     text-align: left;
     cursor: pointer;
     flex: none;
@@ -614,7 +633,7 @@
   }
   .v2-lane-add-lane {
     justify-content: center;
-    min-height: 44px;
+    min-height: var(--v2-tap);
     border: 1px dashed var(--v2-line);
     color: var(--v2-slate);
   }
@@ -630,12 +649,12 @@
     padding: 9px;
     background: var(--v2-card);
     border: 1px solid var(--v2-line);
-    border-radius: 8px;
+    border-radius: 6px;
     flex: none;
   }
   .v2-lane-add-input {
     width: 100%;
-    font-size: 13px;
+    font-size: var(--v2-text-md);
   }
   textarea.v2-lane-add-input {
     resize: vertical;
@@ -651,7 +670,7 @@
     height: 34px;
     padding: 2px;
     border: 1px solid var(--v2-line);
-    border-radius: 7px;
+    border-radius: 6px;
     background: var(--v2-card);
     cursor: pointer;
     flex: none;
@@ -662,7 +681,7 @@
   }
   .v2-lane-add-error {
     margin: 0;
-    font-size: 11.5px;
+    font-size: var(--v2-text-xs);
     color: var(--v2-rust);
   }
 </style>

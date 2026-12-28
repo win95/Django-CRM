@@ -129,6 +129,9 @@ class WebForm(BaseOrgModel):
     rotation_cap = models.PositiveIntegerField(
         null=True, blank=True, validators=[MinValueValidator(1)]
     )
+    # Hand a lead nobody has answered in time to the next member, once per
+    # enquiry (`webforms.service.pass_on`, from the org's waiting reminder).
+    rotation_pass_on = models.BooleanField(default=False)
     # The rotation's cursor: whoever received the last rotated lead. A profile
     # rather than a list position, so adding or removing a member cannot shift
     # whose turn it is. Written only by the submission path, under a row lock.
@@ -156,6 +159,10 @@ class WebForm(BaseOrgModel):
     ticket_type = models.CharField(
         max_length=255, choices=CASE_TYPE, blank=True, default=""
     )
+
+    # The wording beside a marketing checkbox, never ticked in advance. Empty
+    # shows none. Lead forms only.
+    consent_text = models.CharField(max_length=500, blank=True, default="")
 
     captcha_provider = models.CharField(
         max_length=16, choices=CAPTCHA_CHOICES, default=CAPTCHA_NONE, blank=True
@@ -186,6 +193,10 @@ class WebForm(BaseOrgModel):
     @property
     def target_module(self) -> str:
         return self.TARGET_MODULES[self.target]
+
+    @property
+    def asks_consent(self) -> bool:
+        return bool(self.consent_text) and self.target == self.TARGET_LEAD
 
     def __str__(self):
         return self.name

@@ -5,10 +5,12 @@ import {
   sendEstimate,
   FILTER_FIELDS
 } from '#lib/server/v2/estimates.js';
+import { askForApproval } from '#lib/server/v2/estimate-approvals.js';
 import { listAccountsPicker } from '#lib/server/v2/accounts.js';
 import { readFilters, buildFilterQuery } from '#lib/server/v2/filter-params.js';
 import { readableError } from '#lib/server/v2/form-errors.js';
 import { apiStatus } from '#lib/api-errors.js';
+import { listView } from '#lib/server/v2/list-view.js';
 import type { Actions, PageServerLoad } from './$types';
 
 /**
@@ -30,7 +32,12 @@ export const load: PageServerLoad = async ({ cookies, url }) => {
     listAccountsPicker({ cookies }).catch(() => ({ accounts: [] }))
   ]);
 
-  return { estimates, totals, accounts: accountList.accounts ?? [] };
+  return {
+    estimates,
+    totals,
+    view: listView({ cookies, url }, 'estimates', ['status', 'table']),
+    accounts: accountList.accounts ?? []
+  };
 };
 
 export const actions: Actions = {
@@ -77,5 +84,21 @@ export const actions: Actions = {
       });
     }
     return { sent: true };
+  },
+
+  /** Ask everyone an estimate's approval rules name, at its current prices. */
+  ask: async ({ cookies, request }) => {
+    const form = await request.formData();
+    const id = form.get('id')?.toString();
+    if (!id) return fail(400, { error: 'Which estimate? None was given.' });
+
+    try {
+      await askForApproval({ cookies }, id, form.get('note')?.toString().trim() ?? '');
+    } catch (err) {
+      return fail(apiStatus(err) === 404 ? 404 : 400, {
+        error: readableError(err, 'Could not ask for approval.')
+      });
+    }
+    return { asked: true };
   }
 };

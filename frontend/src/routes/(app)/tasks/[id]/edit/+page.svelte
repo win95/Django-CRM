@@ -8,8 +8,9 @@
    * See the action for why that distinction matters here.
    */
   import RecordFieldInputs from '#lib/v2/components/RecordFieldInputs.svelte';
+  import RecordPicker from '#lib/v2/components/RecordPicker.svelte';
   import PageHeader from '#lib/v2/components/PageHeader.svelte';
-  import { enhance } from '$app/forms';
+  import { enhance } from '#lib/enhance.js';
   import { untrack } from 'svelte';
   import { ChevronRight } from '@lucide/svelte';
   import { isOn } from '#lib/v2/modules.js';
@@ -56,16 +57,29 @@
     style="padding-top:18px;padding-bottom:36px;max-width:62ch;margin-left:auto;margin-right:auto"
   >
     {#if form?.error}
-      <p style="color:var(--v2-rust);font-size:12.5px;margin:0 0 14px" role="alert">{form.error}</p>
+      <p style="color:var(--v2-rust);font-size:var(--v2-text-sm);margin:0 0 14px" role="alert">
+        {form.error}
+      </p>
     {/if}
-
-    <input type="hidden" name="parent_kind_original" value={data.form.parent_kind} />
-    <input type="hidden" name="parent_id_original" value={data.form.parent_id} />
 
     <label class="v2-field">
       <span class="v2-label">Task</span>
       <input class="v2-input" name="title" required maxlength="200" value={values.title ?? ''} />
     </label>
+
+    {#each data.contacts as person (person.id)}
+      <input type="hidden" name="contacts_original" value={person.id} />
+    {/each}
+    <div class="v2-field">
+      <span class="v2-label">Who it is about</span>
+      <RecordPicker
+        name="contacts"
+        target="contact"
+        multiple
+        label="people"
+        selected={data.contacts}
+      />
+    </div>
 
     <div style="display:flex;gap:12px;flex-wrap:wrap">
       <label class="v2-field" style="flex:1;min-width:150px">
@@ -90,27 +104,38 @@
       </label>
     </div>
 
-    <label class="v2-field">
-      <span class="v2-label">Attached to</span>
-      <select class="v2-input" name="parent_kind" bind:value={kind}>
-        {#each kinds as k (k.key)}
-          <option value={k.key}>{k.label}</option>
-        {/each}
-      </select>
-    </label>
-
-    {#if kind}
+    {#if data.task.parent}
+      <p class="v2-sub" style="font-size:var(--v2-text-sm);margin:0 0 16px">
+        Part of {data.task.parent.title}, and attached to the same record as that task.
+      </p>
+    {:else}
+      <input type="hidden" name="parent_kind_original" value={data.form.parent_kind} />
+      <input type="hidden" name="parent_id_original" value={data.form.parent_id} />
       <label class="v2-field">
-        <span class="v2-label">Which one</span>
-        <select class="v2-input" name="parent_{kind}" required>
-          <option value="">Choose…</option>
-          {#each options as option (option.id)}
-            <option value={option.id} selected={currentId === option.id}>{option.name}</option>
+        <span class="v2-label">Attached to</span>
+        <select class="v2-input" name="parent_kind" bind:value={kind}>
+          {#each kinds as k (k.key)}
+            <option value={k.key}>{k.label}</option>
           {/each}
         </select>
       </label>
+
+      {#if kind}
+        <label class="v2-field">
+          <span class="v2-label">Which one</span>
+          <select class="v2-input" name="parent_{kind}" required>
+            <option value="">Choose…</option>
+            {#each options as option (option.id)}
+              <option value={option.id} selected={currentId === option.id}>{option.name}</option>
+            {/each}
+          </select>
+        </label>
+      {/if}
     {/if}
 
+    {#each data.task.assigned_ids as id (id)}
+      <input type="hidden" name="assigned_to_original" value={id} />
+    {/each}
     <label class="v2-field">
       <span class="v2-label">Assign to</span>
       <select
@@ -125,7 +150,7 @@
           </option>
         {/each}
       </select>
-      <span class="v2-sub" style="font-size:11.5px">
+      <span class="v2-sub" style="font-size:var(--v2-text-xs)">
         Everyone selected here is on the task. Deselecting a name takes them off it.
       </span>
     </label>

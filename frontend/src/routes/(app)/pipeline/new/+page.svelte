@@ -1,7 +1,8 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import { untrack, tick } from 'svelte';
-  import { enhance } from '$app/forms';
+  import { enhance } from '#lib/enhance.js';
+  import { beginSubmit } from '#lib/v2/submission.js';
   import RecordFieldInputs from '#lib/v2/components/RecordFieldInputs.svelte';
   import PageHeader from '#lib/v2/components/PageHeader.svelte';
   import { OPPORTUNITY_TYPE_LABEL } from '#lib/v2/enums.js';
@@ -74,6 +75,8 @@
   let touched = $state<Record<string, boolean>>({});
   let submitted = $state(false);
 
+  const submission = $state({ busy: false });
+
   const REQUIRED = ['name', 'account', 'amount', 'closed_on'];
 
   let errors = $derived.by(() => {
@@ -116,7 +119,9 @@
       await tick();
       const first: HTMLElement | null = document.querySelector('[aria-invalid="true"]');
       first?.focus();
+      return;
     }
+    return beginSubmit(submission, cancel);
   };
 </script>
 
@@ -207,7 +212,7 @@
       {#if show('account')}<p class="v2-error" id="e-account">{errors.account}</p>{/if}
     </div>
 
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+    <div class="v2-pair">
       <div class="v2-field">
         <label for="f-amount">Amount</label>
         <input
@@ -304,12 +309,14 @@
       >
         {#if more}<ChevronDown />{:else}<ChevronRight />{/if}
         More fields
-        <span class="v2-sub" style="font-size:12px">. Type, probability, source, owner, notes</span>
+        <span class="v2-sub" style="font-size:var(--v2-text-sm)">
+          . Type, probability, source, owner, notes
+        </span>
       </button>
 
       {#if more}
         <div id="more-fields" style="margin-top:14px">
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+          <div class="v2-pair">
             <div class="v2-field">
               <label for="f-type">Type</label>
               <select
@@ -398,10 +405,12 @@
       heading="Details"
     />
 
-    <div style="display:flex;gap:8px;align-items:center;margin-top:22px">
-      <button class="v2-btn v2-btn-primary" type="submit">Create deal</button>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:22px">
+      <button class="v2-btn v2-btn-primary" type="submit" disabled={submission.busy}>
+        Create deal
+      </button>
       <a class="v2-btn" href={resolve('pipeline')}>Cancel</a>
-      <span class="v2-sub" style="margin-left:auto;font-size:12px">
+      <span class="v2-sub" style="margin-left:auto;font-size:var(--v2-text-sm)">
         <span class="v2-num">{REQUIRED.filter((f) => !errors[f]).length}</span>
         of <span class="v2-num">{REQUIRED.length}</span> required fields done
       </span>

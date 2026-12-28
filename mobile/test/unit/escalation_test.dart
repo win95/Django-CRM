@@ -1,3 +1,4 @@
+import 'package:bottle_crm/core/theme/theme.dart';
 import 'package:bottle_crm/data/models/escalation_policy.dart';
 import 'package:bottle_crm/data/models/lookup_models.dart';
 import 'package:bottle_crm/providers/lookup_provider.dart';
@@ -702,6 +703,7 @@ void main() {
             teamsProvider.overrideWithValue(const <TeamLookup>[]),
           ],
           child: MaterialApp(
+            theme: AppTheme.light,
             home: Scaffold(
               body: Builder(
                 builder: (context) => Center(
@@ -795,6 +797,55 @@ void main() {
       await tester.enterText(nextField(), '8760');
       await submit(tester, 'Add policy');
       expect(results.single!['next_response_hours'], 8760);
+    });
+
+    Finder warnField() => find.byWidgetPredicate(
+      (w) =>
+          w is TextField &&
+          w.decoration?.labelText == 'Warn before a deadline (minutes)',
+    );
+
+    testWidgets('a new policy warns 30 minutes before', (tester) async {
+      final results = await open(tester);
+      await submit(tester, 'Add policy');
+      expect(results.single!['warn_minutes'], 30);
+    });
+
+    testWidgets('an existing one keeps no warning as null', (tester) async {
+      final results = await open(
+        tester,
+        existing: EscalationPolicy.fromJson(
+          policyJson(firstResponseTarget: alice, resolutionTarget: alice),
+        ),
+      );
+      await submit(tester, 'Save changes');
+      expect(results.single!.containsKey('warn_minutes'), isTrue);
+      expect(results.single!['warn_minutes'], isNull);
+    });
+
+    testWidgets('an edit keeps the stored warning', (tester) async {
+      final results = await open(
+        tester,
+        existing: EscalationPolicy.fromJson({
+          ...policyJson(firstResponseTarget: alice, resolutionTarget: alice),
+          'warn_minutes': 45,
+        }),
+      );
+      await submit(tester, 'Save changes');
+      expect(results.single!['warn_minutes'], 45);
+    });
+
+    testWidgets('refuses a warning of 4 or 1441 minutes', (tester) async {
+      final results = await open(tester);
+      for (final bad in ['4', '1441']) {
+        await tester.enterText(warnField(), bad);
+        await submit(tester, 'Add policy');
+        expect(results, isEmpty);
+        expect(find.textContaining('from 5 to 1440'), findsOneWidget);
+      }
+      await tester.enterText(warnField(), '');
+      await submit(tester, 'Add policy');
+      expect(results.single!['warn_minutes'], isNull);
     });
   });
 }

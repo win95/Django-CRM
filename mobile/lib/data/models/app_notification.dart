@@ -35,6 +35,7 @@ class AppNotification {
     this.retainerMonth,
     this.invoiceNumber,
     this.leadSource,
+    this.deadline,
   });
 
   final String id;
@@ -85,6 +86,10 @@ class AppNotification {
   /// From `data`, for the `lead.*` verbs: the lead's source label.
   final String? leadSource;
 
+  /// From `data`, for `case.due_soon` and `case.overdue`: `first_response` or
+  /// `resolution`.
+  final String? deadline;
+
   bool get isUnread => readAt == null;
   String get displayActorName => verb.startsWith('support.')
       ? 'BottleCRM Support'
@@ -132,6 +137,7 @@ class AppNotification {
     // them: no trailing slash, no case folding.
     if (value == '/settings/automation') return AppRoutes.settingsAutomation;
     if (value == '/invoices/estimates') return AppRoutes.estimates;
+    if (value == '/invoices/approvals') return AppRoutes.estimateApprovals;
     final invoice = RegExp(
       r'^/invoices/([^/?#]+)$',
     ).firstMatch(value)?.group(1);
@@ -237,6 +243,21 @@ class AppNotification {
     ].join(', ');
   }
 
+  /// The sentence for an approval request or its answer, as the web words it,
+  /// or null for any other verb.
+  String? get approvalText {
+    final did = switch (verb) {
+      'estimate.approval_requested' => 'asked you to approve',
+      'estimate.approval_approved' => 'approved',
+      'estimate.approval_rejected' => 'did not approve',
+      _ => null,
+    };
+    if (did == null) return null;
+    final number = estimateNumber?.trim() ?? '';
+    final what = number.isEmpty ? 'an estimate' : 'estimate $number';
+    return '${actorName ?? 'Somebody'} $did $what';
+  }
+
   /// The `project.retainer_invoice` sentence, as the web writes it, or null
   /// for any other verb or for `data` of the wrong type.
   String? get retainerText {
@@ -267,6 +288,33 @@ class AppNotification {
       'lead.waiting' => '$name is waiting for a reply',
       _ => null,
     };
+  }
+
+  /// The sentence a task or ticket assignment reads as, or null for any other
+  /// verb.
+  String? get assignedText {
+    final named = (entityName ?? '').isNotEmpty;
+    return switch (verb) {
+      'task.assigned' => 'New task assigned: ${named ? entityName : 'a task'}',
+      'case.assigned' =>
+        'New ticket assigned: ${named ? entityName : 'a ticket'}',
+      _ => null,
+    };
+  }
+
+  /// The sentence a ticket's deadline alert reads as, the push's own words, or
+  /// null for any other verb.
+  String? get deadlineText {
+    final resolution = deadline == 'resolution';
+    final says = switch (verb) {
+      'case.due_soon' =>
+        resolution ? 'Due to be resolved soon' : 'Reply due soon',
+      'case.overdue' =>
+        resolution ? 'Overdue to be resolved' : 'Overdue for a reply',
+      _ => null,
+    };
+    if (says == null) return null;
+    return '$says: ${(entityName ?? '').isEmpty ? 'a ticket' : entityName}';
   }
 
   /// The sentence a custom-record alert reads as (a match, an open seat), or
@@ -332,6 +380,7 @@ class AppNotification {
       retainerMonth: text('month'),
       invoiceNumber: text('invoice_number'),
       leadSource: text('source'),
+      deadline: text('deadline'),
     );
   }
 
@@ -359,6 +408,7 @@ class AppNotification {
     retainerMonth: retainerMonth,
     invoiceNumber: invoiceNumber,
     leadSource: leadSource,
+    deadline: deadline,
   );
 }
 
@@ -367,6 +417,9 @@ class AppNotification {
 /// current producers. Anything else is rendered plainly rather than given copy for a
 /// feature that does not exist.
 const List<String> producedVerbs = [
+  'case.assigned',
+  'case.due_soon',
+  'case.overdue',
   'case.mentioned',
   'case.commented',
   'support.replied',
@@ -378,7 +431,11 @@ const List<String> producedVerbs = [
   'project.budget',
   'estimate.accepted',
   'estimate.declined',
+  'estimate.approval_requested',
+  'estimate.approval_approved',
+  'estimate.approval_rejected',
   'project.retainer_invoice',
+  'task.assigned',
   'lead.assigned',
   'lead.created',
   'lead.enquired',

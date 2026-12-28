@@ -227,6 +227,9 @@ void main() {
 
     test('only verbs with active producers are declared', () {
       expect(producedVerbs, [
+        'case.assigned',
+        'case.due_soon',
+        'case.overdue',
         'case.mentioned',
         'case.commented',
         'support.replied',
@@ -238,7 +241,11 @@ void main() {
         'project.budget',
         'estimate.accepted',
         'estimate.declined',
+        'estimate.approval_requested',
+        'estimate.approval_approved',
+        'estimate.approval_rejected',
         'project.retainer_invoice',
+        'task.assigned',
         'lead.assigned',
         'lead.created',
         'lead.enquired',

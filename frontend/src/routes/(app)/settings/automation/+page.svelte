@@ -5,7 +5,7 @@
    * which the load turns into `forbidden`.
    */
   import { resolve } from '$app/paths';
-  import { enhance } from '$app/forms';
+  import { enhance } from '#lib/enhance.js';
   import { asInternalPath } from '#lib/utils/paths.js';
   import PageHeader from '#lib/v2/components/PageHeader.svelte';
   import SettingsCrumb from '#lib/v2/components/SettingsCrumb.svelte';
@@ -50,9 +50,9 @@
   {/snippet}
   {#snippet actions()}
     {#if !data.forbidden}
-      <a class="v2-btn v2-btn-primary" href={resolve(asInternalPath('/settings/automation/new'))}
-        ><Plus />New rule</a
-      >
+      <a class="v2-btn v2-btn-primary" href={resolve(asInternalPath('/settings/automation/new'))}>
+        <Plus />New rule
+      </a>
     {/if}
   {/snippet}
 </PageHeader>
@@ -192,8 +192,8 @@
     justify-content: flex-end;
   }
   .au-icon {
-    min-width: 44px;
-    min-height: 44px;
+    min-width: var(--v2-tap);
+    min-height: var(--v2-tap);
     justify-content: center;
   }
   @media (max-width: 768px) {

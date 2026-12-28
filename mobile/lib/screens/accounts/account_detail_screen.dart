@@ -12,6 +12,8 @@ import '../../providers/auth_provider.dart';
 import '../../providers/duplicates_provider.dart';
 import '../../providers/org_modules_provider.dart';
 import '../../routes/app_router.dart';
+import '../../widgets/common/record_buttons.dart';
+import '../../widgets/common/record_history.dart';
 import '../../widgets/common/custom_fields_display.dart';
 import '../../widgets/duplicates/duplicates_panel.dart';
 import '../../widgets/objects/related_objects_section.dart';
@@ -79,8 +81,8 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
       builder: (context) => AlertDialog(
         title: const Text('Delete this account?'),
         content: Text(
-          'Deleting ${account.name} cannot be undone. Its deals and tickets '
-          'are deleted with it, and its contacts lose the link.',
+          'The deals and tickets of ${account.name} are deleted with it. You '
+          'can restore them together from the recycle bin within 30 days.',
         ),
         actions: [
           TextButton(
@@ -124,6 +126,7 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
         scrolledUnderElevation: 1,
         leading: IconButton(
           icon: const Icon(LucideIcons.chevronLeft),
+          tooltip: 'Back',
           onPressed: () => context.pop(),
         ),
         actions: [
@@ -186,6 +189,12 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(12, 12, 12, 48),
         children: [
+          RecordButtons(
+            object: 'account',
+            recordId: account.id,
+            record: account,
+            onDone: _load,
+          ),
           DuplicatesPanel(
             module: DuplicateModule.accounts,
             recordId: account.id,
@@ -205,6 +214,11 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
           if (ref.watch(moduleOnProvider('tasks')))
             _relationSection('Tasks', LucideIcons.checkCheck, account.tasks),
           RelatedObjectsSection(to: 'account', recordId: account.id),
+          RecordHistory(
+            object: 'account',
+            recordId: account.id,
+            record: account,
+          ),
         ],
       ),
     );

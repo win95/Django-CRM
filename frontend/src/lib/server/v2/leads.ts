@@ -45,7 +45,14 @@ export type LeadFormValues = {
 };
 
 /** See the note on FILTER_FIELDS in tickets.js. */
-export const FILTER_FIELDS = ['assigned_to', 'status', 'source', 'tags'];
+export const FILTER_FIELDS = [
+  'assigned_to',
+  'status',
+  'source',
+  'campaign',
+  'marketing_consent',
+  'tags'
+];
 
 /**
  * Django serialises `assigned_to` as a list of Profiles. The v2 list and rail
@@ -77,11 +84,17 @@ function toRow(lead: ApiLead) {
     source: lead.source ?? '',
     source_detail: lead.source_detail ?? '',
     source_ref: lead.source_ref ?? '',
+    campaign_tags: lead.campaign_tags ?? {},
+    marketing_consent: lead.marketing_consent ?? '',
+    marketing_consent_at: lead.marketing_consent_at ?? null,
+    marketing_consent_source: lead.marketing_consent_source ?? '',
     last_enquiry_at: lead.last_enquiry_at ?? null,
     first_response_at: lead.first_response_at ?? null,
     first_response_by: lead.first_response_by_details?.name || null,
     waiting_since: lead.waiting_since ?? null,
     is_unanswered: lead.is_unanswered === true,
+    // Null while no scoring rule counts, and from an API without scoring.
+    score: lead.score ?? null,
     opportunity_amount: lead.opportunity_amount ? Number(lead.opportunity_amount) : null,
     // A lead's amount is stored in the lead's own currency, which the
     // serializer stamps from the org default at create time and the user can
@@ -123,11 +136,16 @@ export async function listLeads({ cookies }: { cookies: Cookies }, params?: URLS
   const raw = response.open_leads?.open_leads ?? [];
   const rows = raw.map(toRow);
 
-  if (query.get('unanswered') === 'true') rows.sort((a, b) => waited(a) - waited(b));
-  else rows.sort((a, b) => lastTouch(a) - lastTouch(b));
+  const scoring = response.scoring === true;
+  // By score, the API's own order stands.
+  if (!scoring || query.get('sort') !== 'score') {
+    if (query.get('unanswered') === 'true') rows.sort((a, b) => waited(a) - waited(b));
+    else rows.sort((a, b) => lastTouch(a) - lastTouch(b));
+  }
 
   return {
     results: rows,
+    scoring,
     totals: response.totals ?? { count: rows.length, unworked_over_a_week: 0 },
     // An API without response tracking ignores `?unanswered=true` rather than
     // answering 404, so its rows are the only tell: they lack the field. Null
@@ -162,11 +180,15 @@ export function responseDays(raw: string | null): number {
  * active member and a member with their own row; this passes on what it got.
  * An API without response tracking answers 404, which is the page's answer.
  */
-export async function getResponseTimes({ cookies }: { cookies: Cookies }, days: number) {
+export async function getResponseTimes(
+  { cookies }: { cookies: Cookies },
+  days: number,
+  businessHours = false
+) {
   let resp: Schemas['LeadResponseTimesResponse'];
   try {
     resp = await apiRequest(
-      `/leads/response-times/?days=${responseDays(String(days))}`,
+      `/leads/response-times/?days=${responseDays(String(days))}${businessHours ? '&business_hours=true' : ''}`,
       { expectedStatuses: [404] },
       { cookies }
     );
@@ -179,6 +201,9 @@ export async function getResponseTimes({ cookies }: { cookies: Cookies }, days: 
     typeof n === 'number' && Number.isFinite(n) ? n : 0;
   return {
     since: typeof resp?.since === 'string' ? resp.since : null,
+    businessHours: resp?.business_hours === true,
+    /** The business hours' zone; null when there are none to count on. */
+    businessTimezone: resp?.business_timezone || null,
     rows: (Array.isArray(resp?.rows) ? resp.rows : []).map((r) => ({
       profile: typeof r?.profile === 'string' ? r.profile : '',
       name: typeof r?.name === 'string' && r.name ? r.name : 'Unknown',
@@ -231,8 +256,27 @@ export async function getOutcomes({ cookies }: { cookies: Cookies }, days: numbe
       name: typeof r?.name === 'string' && r.name ? r.name : 'Unknown',
       ...figures(r)
     })),
-    totals: resp?.totals ? figures(resp.totals) : null
+    totals: resp?.totals ? figures(resp.totals) : null,
+    // Null for a member, and from an API without campaigns.
+    campaigns: resp?.campaigns ?? null,
+    currency: resp?.currency ?? null
   };
+}
+
+/** Load an ad network's report. An admin's; the API reads and checks the file. */
+export async function importAdSpend({ cookies }: { cookies: Cookies }, file: File) {
+  const body = new FormData();
+  body.set('file', file, file.name);
+  const resp: Schemas['AdSpendImportResponse'] = await apiRequest(
+    '/leads/ad-spend/',
+    { method: 'POST', body },
+    { cookies }
+  );
+  return resp.loaded;
+}
+
+export async function clearAdSpend({ cookies }: { cookies: Cookies }): Promise<void> {
+  await apiRequest('/leads/ad-spend/', { method: 'DELETE' }, { cookies });
 }
 
 /**
@@ -249,6 +293,7 @@ export async function getLead({ cookies }: { cookies: Cookies }, id: string) {
 
   return {
     lead,
+    scoreRules: response.score_rules ?? [],
     // The pipeline stage the lead sits in, with its pipeline's name, or null.
     // `LeadDetailView` sends it beside `lead_obj`, which carries only the id.
     stage: response.pipeline_stage
@@ -362,6 +407,7 @@ export const EDITABLE_FIELDS: Exclude<
   'source',
   'source_detail',
   'source_ref',
+  'marketing_consent',
   'industry',
   'opportunity_amount',
   'description'
@@ -371,7 +417,7 @@ export const EDITABLE_FIELDS: Exclude<
  * Fields whose "no value" is '' rather than null: the source columns are
  * blank-only strings, and a null there is refused.
  */
-const BLANK_NOT_NULL = ['source', 'source_detail', 'source_ref'];
+const BLANK_NOT_NULL = ['source', 'source_detail', 'source_ref', 'marketing_consent'];
 
 function emptyAs(field: string, value: unknown) {
   if (value !== '' && value !== undefined && value !== null) return value;
@@ -427,6 +473,7 @@ export async function getLeadForEdit({ cookies }: { cookies: Cookies }, id: stri
     source: lead.source,
     source_detail: lead.source_detail,
     source_ref: lead.source_ref,
+    marketing_consent: lead.marketing_consent,
     industry: lead.industry,
     opportunity_amount: lead.opportunity_amount ?? '',
     description: response.lead_obj.description ?? '',

@@ -1,6 +1,8 @@
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
+from automation.capture import BUTTON, DATE, SCHEDULE
+from automation.limits import MAX_ANSWER
 from automation.models import AutomationRule, AutomationRun
 from automation.objects import switched_off_module
 from automation.validation import new_task_step_errors, validate_rule
@@ -37,6 +39,27 @@ class RunTriggeredBySerializer(serializers.Serializer):
     rule_name = serializers.CharField()
 
 
+class ButtonQuerySerializer(serializers.Serializer):
+    object = serializers.CharField(max_length=64)
+    record = serializers.UUIDField()
+
+
+class ClickSerializer(serializers.Serializer):
+    record_id = serializers.UUIDField()
+    answer = serializers.CharField(
+        max_length=MAX_ANSWER, required=False, allow_blank=True, default=""
+    )
+
+
+class ButtonSerializer(serializers.Serializer):
+    """Response-only: one button of a record (`views._button`)."""
+
+    id = serializers.CharField()
+    label = serializers.CharField()
+    confirm = serializers.BooleanField()
+    ask = serializers.CharField(allow_null=True)
+
+
 class RuleSerializer(serializers.ModelSerializer):
     """A rule as an admin edits it. Takes the org as `context["org"]`.
 
@@ -58,6 +81,8 @@ class RuleSerializer(serializers.ModelSerializer):
             "actions",
             "is_active",
             "position",
+            "stop_processing",
+            "wait_hours",
             "owner",
             "switched_on_at",
             "paused_reason",
@@ -80,6 +105,7 @@ class RuleSerializer(serializers.ModelSerializer):
         return {"id": str(owner.id), "name": owner.user.name}
 
     def validate(self, attrs):
+        self._check_wait(attrs)
         # A rule that broke after saving must still be renamed or switched off.
         if (
             self.instance is not None
@@ -100,6 +126,19 @@ class RuleSerializer(serializers.ModelSerializer):
         if errors:
             raise serializers.ValidationError(errors)
         return attrs
+
+    def _check_wait(self, attrs):
+        current = self.instance or AutomationRule()
+        trigger = attrs.get("trigger", current.trigger)
+        event = trigger.get("event") if isinstance(trigger, dict) else None
+        if attrs.get("wait_hours", current.wait_hours) and event in (
+            BUTTON,
+            DATE,
+            SCHEDULE,
+        ):
+            raise serializers.ValidationError(
+                {"wait_hours": ["Only a rule set off by a change can wait."]}
+            )
 
     def _parked_on_off_module(self, current, attrs):
         """A stored rule on an off module, saved with none of its rule fields.
@@ -127,6 +166,9 @@ class RuleRowSerializer(RuleSerializer):
     status_text = serializers.CharField(read_only=True)
     failures_7d = serializers.IntegerField(read_only=True)
     runs_7d = serializers.IntegerField(read_only=True)
+    waiting = serializers.IntegerField(
+        read_only=True, help_text="Records the rule is waiting to act on"
+    )
 
     class Meta(RuleSerializer.Meta):
         fields = (
@@ -135,6 +177,7 @@ class RuleRowSerializer(RuleSerializer):
             "status_text",
             "failures_7d",
             "runs_7d",
+            "waiting",
         )
 
 
@@ -142,6 +185,7 @@ class RunSerializer(serializers.ModelSerializer):
     """One run as the rule's history shows it. Read only."""
 
     triggered_by = serializers.SerializerMethodField()
+    clicked_by = serializers.SerializerMethodField()
     steps = _StepsField(read_only=True, style={"base_template": "textarea.html"})
 
     class Meta:
@@ -157,9 +201,11 @@ class RunSerializer(serializers.ModelSerializer):
             "steps",
             "skipped_count",
             "depth",
+            "answer",
             "triggered_by",
+            "clicked_by",
         )
-        read_only_fields = fields[:-1]
+        read_only_fields = fields[:-2]
 
     @extend_schema_field(RunTriggeredBySerializer(allow_null=True))
     def get_triggered_by(self, run) -> dict | None:
@@ -167,3 +213,10 @@ class RunSerializer(serializers.ModelSerializer):
         if cause is None:
             return None
         return {"id": str(cause.id), "rule_name": cause.rule.name}
+
+    @extend_schema_field(RuleOwnerSerializer(allow_null=True))
+    def get_clicked_by(self, run) -> dict | None:
+        person = run.clicked_by
+        if person is None:
+            return None
+        return {"id": str(person.id), "name": person.user.name}

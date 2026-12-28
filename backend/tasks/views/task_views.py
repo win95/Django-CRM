@@ -25,7 +25,7 @@ from common.models import (
     Teams,
 )
 from common.pagination import CappedLimitOffsetPagination
-from common.permissions import HasOrgContext
+from common.permissions import HasOrgContext, offered_people
 from common.serializer import (
     AttachmentsSerializer,
     CommentSerializer,
@@ -33,6 +33,7 @@ from common.serializer import (
     ProfileSerializer,
     TeamsSerializer,
 )
+from common.token_access import only_token_readable
 from common.utils import create_attachment, validate_attachment
 from common.validators import (
     choice_list_param,
@@ -48,6 +49,7 @@ from tasks.access import (
     assert_task_access,
     assert_task_delete_access,
     get_task_or_404,
+    has_task_access,
     is_org_admin,
     visible_tasks_qs,
 )
@@ -63,6 +65,7 @@ from tasks.serializer import (
 from tasks.updates import (
     _model_errors,
     create_task,
+    delete_task,
     notify_newly_assigned,
     update_task,
 )
@@ -82,66 +85,80 @@ _PROFILE_EMAILS = inline_serializer(
 )
 
 
+def task_list_queryset(profile, params):
+    """The tasks ``GET /api/tasks/`` lists for this caller and query. "Select
+    all" starts here too, so it picks exactly the tasks the list pages through.
+
+    A subtask is left out where its main task is listed, since it shows there.
+    An open one under a finished main task stays, or the work would drop out of
+    sight. A due date filter lists every task due then.
+    """
+    matching = matching_tasks(profile, params)
+    if (
+        params.get("subtasks") == "all"
+        or params.get("due_date__gte")
+        or params.get("due_date__lte")
+    ):
+        return matching
+    return matching.filter(
+        Q(parent__isnull=True)
+        | ~Q(parent__in=matching.order_by().values("pk"))
+        | (Q(parent__status="Completed") & ~Q(status="Completed"))
+    )
+
+
+def matching_tasks(profile, params):
+    """Every task the caller may open that matches the query, subtasks too."""
+    queryset = visible_tasks_qs(profile).order_by("-created_at", "-id")
+    if params.get("title"):
+        queryset = queryset.filter(title__icontains=params.get("title"))
+    # Repeatable: `?status=New&status=In Progress` is the only way to
+    # ask for "still open", which is what the dashboard's Overdue and
+    # Due Today counts mean. A single `?status=New` behaves exactly as
+    # it did, so no existing caller changes.
+    statuses = choice_list_param(
+        params, "status", [value for value, _label in Task.STATUS_CHOICES]
+    )
+    if statuses:
+        queryset = queryset.filter(status__in=statuses)
+    if params.get("priority"):
+        queryset = queryset.filter(priority=params.get("priority"))
+    assigned_to = uuid_list_param(params, "assigned_to")
+    if assigned_to:
+        queryset = queryset.filter(assigned_to__id__in=assigned_to).distinct()
+    tags = uuid_list_param(params, "tags")
+    if tags:
+        queryset = queryset.filter(tags__id__in=tags).distinct()
+    if params.get("search"):
+        queryset = queryset.filter(title__icontains=params.get("search"))
+    due_date_gte = date_param(params, "due_date__gte")
+    if due_date_gte:
+        queryset = queryset.filter(due_date__gte=due_date_gte)
+    due_date_lte = date_param(params, "due_date__lte")
+    if due_date_lte:
+        queryset = queryset.filter(due_date__lte=due_date_lte)
+    created_at_gte = date_param(params, "created_at__gte")
+    if created_at_gte:
+        queryset = queryset.filter(created_at__date__gte=created_at_gte)
+    created_at_lte = date_param(params, "created_at__lte")
+    if created_at_lte:
+        queryset = queryset.filter(created_at__date__lte=created_at_lte)
+    for related in ("account", "opportunity", "case", "lead", "project"):
+        related_id = uuid_param(params, related)
+        if related_id:
+            queryset = queryset.filter(**{f"{related}_id": related_id})
+    queryset = queryset.filter(custom_field_filter("Task", profile.org, params))
+    return queryset.distinct()
+
+
 class TaskListView(APIView, CappedLimitOffsetPagination):
     model = Task
     permission_classes = (IsAuthenticated, HasOrgContext)
 
     def get_context_data(self, **kwargs):
-        params = self.request.query_params
-        # `visible_tasks_qs` is the same rule the detail view enforces. It used
-        # to be spelled out here and spelled differently there, which is how a
-        # member came to have tasks in their list that answered 403, or, once
-        # the creator clause is live, tasks they created and could not open.
-        queryset = (
-            visible_tasks_qs(self.request.profile)
-            .select_related("account", "opportunity", "case", "lead", "project")
-            .prefetch_related("assigned_to__user", "tags")
-            .order_by("-id")
-        )
-
-        if params:
-            if params.get("title"):
-                queryset = queryset.filter(title__icontains=params.get("title"))
-            # Repeatable: `?status=New&status=In Progress` is the only way to
-            # ask for "still open", which is what the dashboard's Overdue and
-            # Due Today counts mean. A single `?status=New` behaves exactly as
-            # it did, so no existing caller changes.
-            statuses = choice_list_param(
-                params, "status", [value for value, _label in Task.STATUS_CHOICES]
-            )
-            if statuses:
-                queryset = queryset.filter(status__in=statuses)
-            if params.get("priority"):
-                queryset = queryset.filter(priority=params.get("priority"))
-            assigned_to = uuid_list_param(params, "assigned_to")
-            if assigned_to:
-                queryset = queryset.filter(assigned_to__id__in=assigned_to).distinct()
-            tags = uuid_list_param(params, "tags")
-            if tags:
-                queryset = queryset.filter(tags__id__in=tags).distinct()
-            if params.get("search"):
-                queryset = queryset.filter(title__icontains=params.get("search"))
-            due_date_gte = date_param(params, "due_date__gte")
-            if due_date_gte:
-                queryset = queryset.filter(due_date__gte=due_date_gte)
-            due_date_lte = date_param(params, "due_date__lte")
-            if due_date_lte:
-                queryset = queryset.filter(due_date__lte=due_date_lte)
-            created_at_gte = date_param(params, "created_at__gte")
-            if created_at_gte:
-                queryset = queryset.filter(created_at__date__gte=created_at_gte)
-            created_at_lte = date_param(params, "created_at__lte")
-            if created_at_lte:
-                queryset = queryset.filter(created_at__date__lte=created_at_lte)
-            for related in ("account", "opportunity", "case", "lead", "project"):
-                related_id = uuid_param(params, related)
-                if related_id:
-                    queryset = queryset.filter(**{f"{related}_id": related_id})
-            queryset = queryset.filter(
-                custom_field_filter("Task", self.request.profile.org, params)
-            )
+        profile, params = self.request.profile, self.request.query_params
+        queryset = TaskListSerializer.with_related(task_list_queryset(profile, params))
         context = {}
-        queryset = queryset.distinct()
 
         # Totals over the whole filtered queryset, not the page, so a header
         # that says "6 overdue" is not really saying "6 on this screen".
@@ -150,7 +167,7 @@ class TaskListView(APIView, CappedLimitOffsetPagination):
         # the same line the mock's `taskTotals` drew and the right one.
         today = timezone.localdate()
         week_out = today + timedelta(days=7)
-        # One aggregate, not seven `.count()` calls: written the obvious way
+        # Two aggregates, not seven `.count()` calls: written the obvious way
         # this was eight COUNT(*) round trips per page load, all scanning the
         # same rows. `distinct=True` because a non-admin's queryset joins the
         # assignee many-to-many and would otherwise count a task once per
@@ -159,6 +176,13 @@ class TaskListView(APIView, CappedLimitOffsetPagination):
         totals = queryset.aggregate(
             count=Count("id", distinct=True),
             open=Count("id", distinct=True, filter=still_open),
+            unassigned=Count(
+                "id", distinct=True, filter=still_open & Q(assigned_to__isnull=True)
+            ),
+        )
+        # Dates count every subtask, as the due date filters list them: a late
+        # one is late whether or not its main task is.
+        totals |= matching_tasks(profile, params).aggregate(
             overdue=Count(
                 "id", distinct=True, filter=still_open & Q(due_date__lt=today)
             ),
@@ -174,9 +198,6 @@ class TaskListView(APIView, CappedLimitOffsetPagination):
             no_due_date=Count(
                 "id", distinct=True, filter=still_open & Q(due_date__isnull=True)
             ),
-            unassigned=Count(
-                "id", distinct=True, filter=still_open & Q(assigned_to__isnull=True)
-            ),
         )
         context["totals"] = totals
 
@@ -185,12 +206,7 @@ class TaskListView(APIView, CappedLimitOffsetPagination):
         # rows and renders FKs as {id, name}. Detail view still uses
         # TaskSerializer for the full nested payload.
         tasks = TaskListSerializer(results_tasks, many=True).data
-        if results_tasks:
-            offset = queryset.filter(id__gte=results_tasks[-1].id).count()
-            if offset == queryset.count():
-                offset = None
-        else:
-            offset = 0
+        offset = self.next_offset(results_tasks)
         context.update(
             {
                 "tasks_count": self.count,
@@ -207,8 +223,7 @@ class TaskListView(APIView, CappedLimitOffsetPagination):
         profiles = Profile.objects.filter(
             is_active=True, org=self.request.profile.org
         ).order_by("user__email")
-        if not is_org_admin(self.request.profile):
-            profiles = profiles.filter(role="ADMIN")
+        profiles = offered_people(self.request.profile, profiles)
         context["users"] = list(profiles.values("id", "user__email"))
         # The catalogues are for the parent picker and grow with the org, not
         # with the page, `?slim=true` omits them for callers that only want
@@ -218,9 +233,13 @@ class TaskListView(APIView, CappedLimitOffsetPagination):
         # same, plus anyone assigned to one of the contact's accounts. This
         # endpoint used to hand every member the whole org's accounts and
         # contacts in full.
-        if params.get("slim") != "true":
-            accounts = visible_accounts_qs(self.request.profile)
-            contacts = visible_contacts_qs(self.request.profile)
+        if self.request.query_params.get("slim") != "true":
+            accounts = only_token_readable(
+                "accounts", visible_accounts_qs(self.request.profile)
+            )
+            contacts = only_token_readable(
+                "contacts", visible_contacts_qs(self.request.profile)
+            )
             context["accounts_list"] = AccountPickerSerializer(accounts, many=True).data
             context["contacts_list"] = ContactPickerSerializer(contacts, many=True).data
         return context
@@ -318,12 +337,12 @@ class TaskDetailView(APIView):
             content_type=task_content_type,
             object_id=self.task_obj.id,
             org=self.request.profile.org,
-        ).order_by("-id")
+        ).order_by("-created_at", "-id")
         attachments = Attachments.objects.filter(
             content_type=task_content_type,
             object_id=self.task_obj.id,
             org=self.request.profile.org,
-        ).order_by("-id")
+        ).order_by("-created_at", "-id")
 
         assigned_data = self.task_obj.assigned_to.values("id", "user__email")
 
@@ -347,14 +366,10 @@ class TaskDetailView(APIView):
             )
         else:
             users_mention = list(self.task_obj.assigned_to.all().values("user__email"))
-        if is_org_admin(self.request.profile):
-            users = Profile.objects.filter(
-                is_active=True, org=self.request.profile.org
-            ).order_by("user__email")
-        else:
-            users = Profile.objects.filter(
-                role="ADMIN", org=self.request.profile.org
-            ).order_by("user__email")
+        users = offered_people(
+            self.request.profile,
+            Profile.objects.filter(is_active=True, org=self.request.profile.org),
+        ).order_by("user__email")
 
         team_ids = [user.id for user in self.task_obj.get_team_users]
         all_user_ids = users.values_list("id", flat=True)
@@ -368,6 +383,14 @@ class TaskDetailView(APIView):
         context.update(
             {
                 "task_obj": TaskSerializer(self.task_obj).data,
+                "subtasks": TaskListSerializer(
+                    TaskListSerializer.with_related(
+                        self.task_obj.subtasks.order_by("created_at", "id")
+                    ),
+                    many=True,
+                ).data,
+                "can_open_parent": bool(self.task_obj.parent_id)
+                and has_task_access(self.request.profile, self.task_obj.parent),
                 "attachments": AttachmentsSerializer(attachments, many=True).data,
                 "comments": CommentSerializer(comments, many=True).data,
                 "users_mention": users_mention,
@@ -395,6 +418,8 @@ class TaskDetailView(APIView):
                 name="TaskDetailResponse",
                 fields={
                     "task_obj": TaskSerializer(),
+                    "subtasks": TaskListSerializer(many=True),
+                    "can_open_parent": serializers.BooleanField(),
                     "attachments": AttachmentsSerializer(many=True),
                     "comments": CommentSerializer(many=True),
                     # An admin, or the task's creator, gets `user__email` rows;
@@ -473,12 +498,12 @@ class TaskDetailView(APIView):
             content_type=task_content_type,
             object_id=self.task_obj.id,
             org=self.request.profile.org,
-        ).order_by("-id")
+        ).order_by("-created_at", "-id")
         attachments = Attachments.objects.filter(
             content_type=task_content_type,
             object_id=self.task_obj.id,
             org=self.request.profile.org,
-        ).order_by("-id")
+        ).order_by("-created_at", "-id")
         context.update(
             {
                 "task_obj": TaskSerializer(self.task_obj).data,
@@ -556,12 +581,12 @@ class TaskDetailView(APIView):
             previous_assignee_ids = list(
                 task_obj.assigned_to.values_list("id", flat=True)
             )
-            task_obj.assigned_to.clear()
-            if assigned_ids:
-                profiles = Profile.objects.filter(
+            # `set`, not clear and add: only who is new is told (`common.alerts`).
+            task_obj.assigned_to.set(
+                Profile.objects.filter(
                     id__in=assigned_ids, org=request.profile.org, is_active=True
                 )
-                task_obj.assigned_to.add(*profiles)
+            )
 
             task_obj.tags.clear()
             if tag_ids:
@@ -622,7 +647,7 @@ class TaskDetailView(APIView):
     @extend_schema(
         tags=["Tasks"],
         operation_id="tasks_destroy",
-        parameters=swagger_params.organization_params,
+        parameters=swagger_params.task_delete_params,
         responses={
             200: inline_serializer(
                 name="TaskDeleteResponse",
@@ -637,7 +662,10 @@ class TaskDetailView(APIView):
         self.object = self.get_object(pk)
         # Narrower than `access`: an assignee may work the task, not erase it.
         assert_task_delete_access(request.profile, self.object)
-        self.object.delete()
+        subtasks = request.query_params.get("subtasks", "keep")
+        if subtasks not in ("keep", "delete"):
+            raise serializers.ValidationError({"subtasks": ["Choose keep or delete."]})
+        delete_task(self.object, with_subtasks=subtasks == "delete")
         return Response(
             {"error": False, "message": "Task deleted Successfully"},
             status=status.HTTP_200_OK,

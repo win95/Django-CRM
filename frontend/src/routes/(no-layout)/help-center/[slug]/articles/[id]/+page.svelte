@@ -52,8 +52,9 @@
     <h1>{data.article.title}</h1>
     {#if data.article.updated_at}
       <p class="when">
-        Updated <time datetime={data.article.updated_at}>{formatDate(data.article.updated_at)}</time
-        >
+        Updated <time datetime={data.article.updated_at}>
+          {formatDate(data.article.updated_at)}
+        </time>
       </p>
     {/if}
     <div class="body">{data.article.description}</div>
@@ -123,7 +124,7 @@
     display: block;
     padding: 12px 14px;
     border: 1px solid var(--v2-rule, #e5e7eb);
-    border-radius: 10px;
+    border-radius: var(--v2-radius);
     text-decoration: none;
     color: inherit;
     font-size: 14px;

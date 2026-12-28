@@ -1,3 +1,4 @@
+import 'package:bottle_crm/core/theme/theme.dart';
 import 'package:bottle_crm/data/models/custom_field_definition.dart';
 import 'package:bottle_crm/data/models/lookup_models.dart';
 import 'package:bottle_crm/data/models/web_form.dart';
@@ -67,6 +68,7 @@ void main() {
       isOrgAdminProvider.overrideWithValue(isAdmin),
     ],
     child: MaterialApp.router(
+      theme: AppTheme.light,
       routerConfig: GoRouter(
         initialLocation: '/here',
         routes: [
@@ -192,7 +194,10 @@ void main() {
       ]),
       customFieldsProvider.overrideWith(_FakeLeadCustomFields.new),
     ],
-    child: MaterialApp(home: WebFormDetailScreen(formId: 'f1')),
+    child: MaterialApp(
+      theme: AppTheme.light,
+      home: WebFormDetailScreen(formId: 'f1'),
+    ),
   );
 
   group('the list at 390px', () {
@@ -370,6 +375,21 @@ void main() {
       expect(find.byTooltip('Move Email address down'), findsNothing);
       expect(find.byTooltip('Delete form'), findsNothing);
     });
+
+    for (final isAdmin in [true, false]) {
+      testWidgets('submissions are for admins (admin: $isAdmin)', (
+        tester,
+      ) async {
+        await pump(tester, detailApp(isAdmin: isAdmin));
+        final note = find.text('Only an admin can see what people submitted.');
+        for (var attempt = 0; attempt < 15; attempt++) {
+          await tester.drag(find.byType(ListView).first, const Offset(0, -400));
+          await tester.pumpAndSettle();
+        }
+        expect(note, isAdmin ? findsNothing : findsOneWidget);
+        expect(find.text('ACTIVITY'), findsOneWidget);
+      });
+    }
   });
 
   group('publishing', () {
@@ -744,6 +764,7 @@ void main() {
         isOrgAdminProvider.overrideWithValue(true),
       ],
       child: MaterialApp.router(
+        theme: AppTheme.light,
         routerConfig: GoRouter(
           initialLocation: '/here',
           routes: [
@@ -868,6 +889,7 @@ void main() {
         customFieldsProvider.overrideWith(_FakeLeadCustomFields.new),
       ],
       child: MaterialApp.router(
+        theme: AppTheme.light,
         routerConfig: GoRouter(
           initialLocation: '/f',
           routes: [

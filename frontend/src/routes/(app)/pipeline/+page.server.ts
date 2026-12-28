@@ -14,6 +14,8 @@ import { getOrgPeopleAndTeams, resolveMe } from '#lib/server/v2/org-people.js';
 import { getTags } from '#lib/server/v2/tags.js';
 import { loadSavedViews, savedViewActions } from '#lib/server/v2/saved-views.js';
 import { getLeadSources } from '#lib/server/v2/lead-sources.js';
+import { bulkActions } from '#lib/server/v2/bulk.js';
+import { listView, roomyPage } from '#lib/server/v2/list-view.js';
 import type { Actions, PageServerLoad } from './$types';
 
 /**
@@ -59,12 +61,13 @@ export const load: PageServerLoad = async (event) => {
   // shows every pipeline unless one is. Built by `dealListQuery`, which the
   // CSV export proxy calls too, so the file holds what this page shows.
   const { params, boardMode, picked, boardPipeline } = dealListQuery(url, pipelines);
-  const view = boardMode ? 'board' : 'list';
+  const view = boardMode ? 'board' : listView(event, 'pipeline', ['stages', 'table']);
 
   const shared = {
     pipelines,
     pipelineId: boardMode ? (boardPipeline?.id ?? null) : (picked?.id ?? null),
     people: orgPeople.people,
+    teams: orgPeople.teams,
     tags: tagList.tags ?? [],
     // Only the org's own list: an older API's deal values are not its keys,
     // so the filter is left out there rather than offering ones that match nothing.
@@ -104,7 +107,7 @@ export const load: PageServerLoad = async (event) => {
     };
   }
 
-  const { results, totals } = await listDeals(event, params);
+  const { results, totals } = await listDeals(event, roomyPage(params));
   return {
     view,
     deals: results,
@@ -118,6 +121,7 @@ export const load: PageServerLoad = async (event) => {
 
 export const actions = {
   ...savedViewActions('opportunities'),
+  ...bulkActions('/opportunities'),
   /**
    * Move a card to another lane, or to a position inside one.
    *

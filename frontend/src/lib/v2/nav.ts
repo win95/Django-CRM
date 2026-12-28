@@ -78,10 +78,10 @@ export function sidebarGroups(
       .map((m) => m.item);
 
   const groups = [
+    { label: 'Home', items: [{ href: '/', label: 'Today', icon: 'Sun', exact: true }] },
     {
       label: 'Sell',
       items: [
-        { href: '/', label: 'Today', icon: 'Sun', exact: true },
         ...moduleItems('Sell'),
         { href: '/accounts', label: 'Accounts', icon: 'Building2', termKey: 'account.plural' },
         { href: '/contacts', label: 'Contacts', icon: 'Users', termKey: 'contact.plural' }
@@ -148,19 +148,18 @@ export function tabBar(
   return [{ href: '/', label: 'Today', icon: 'Sun', exact: true }, ...rest];
 }
 
-const FAB_CANDIDATES = [
+const ADD_CANDIDATES = [
   { key: 'deals', href: '/pipeline/new', label: 'New deal', icon: 'Plus' },
   { key: 'tickets', href: '/tickets/new', label: 'New ticket', icon: 'Plus' },
   { key: 'leads', href: '/leads/new', label: 'New lead', icon: 'Plus' },
   { key: 'tasks', href: '/tasks/new', label: 'New task', icon: 'Plus' }
 ];
 
-/** The floating button: the first candidate whose module is on, or null. */
-export function fabAction(
+/** What New offers, on Today and in the phone's bottom bar: every candidate whose module is on. */
+export function quickAdds(
   modules: ModuleRow[] | null | undefined
-): { href: string; label: string; icon: string } | null {
-  const hit = FAB_CANDIDATES.find((c) => isOn(modules, c.key));
-  return hit ? { href: hit.href, label: hit.label, icon: hit.icon } : null;
+): { href: string; label: string; icon: string }[] {
+  return ADD_CANDIDATES.filter((c) => isOn(modules, c.key)).map(({ key: _key, ...add }) => add);
 }
 
 /** The palette's actions before anything is typed. */
@@ -174,14 +173,14 @@ export function paletteActions(modules: ModuleRow[] | null | undefined) {
       href: '/pipeline/new',
       icon: 'Plus'
     },
-    { module: null, id: 'act-today', title: 'Go to Today', meta: '', href: '/', icon: 'Columns3' },
+    { module: null, id: 'act-today', title: 'Go to Today', meta: '', href: '/', icon: 'Sun' },
     {
       module: 'tasks',
       id: 'act-tasks',
       title: 'Go to Tasks',
       meta: '',
       href: '/tasks',
-      icon: 'Columns3'
+      icon: 'CircleCheck'
     },
     {
       module: 'invoices',

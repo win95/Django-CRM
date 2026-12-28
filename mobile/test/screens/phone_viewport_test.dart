@@ -206,7 +206,7 @@ void main() {
           customObjectsProvider.overrideWith(() => _FakeObjectsAnswer(answer)),
           isOrgAdminProvider.overrideWithValue(isAdmin),
         ],
-        child: const MaterialApp(home: SettingsHubScreen()),
+        child: MaterialApp(theme: AppTheme.light, home: SettingsHubScreen()),
       );
 
   /// [isAdmin] is overridden rather than left to fall out of a signed-in
@@ -217,7 +217,7 @@ void main() {
       customFieldsProvider.overrideWith(_FakeCustomFields.new),
       isOrgAdminProvider.overrideWithValue(isAdmin),
     ],
-    child: const MaterialApp(home: CustomFieldsScreen()),
+    child: MaterialApp(theme: AppTheme.light, home: CustomFieldsScreen()),
   );
 
   /// [myEmail] decides ownership of the personal rows, which is what the edit
@@ -229,7 +229,7 @@ void main() {
       isOrgAdminProvider.overrideWithValue(isAdmin),
       myEmailProvider.overrideWithValue(myEmail),
     ],
-    child: const MaterialApp(home: MacrosScreen()),
+    child: MaterialApp(theme: AppTheme.light, home: MacrosScreen()),
   );
 
   /// Both answers again: a member reads the tag list, and every write on it is
@@ -239,7 +239,7 @@ void main() {
       tagSettingsProvider.overrideWith(empty ? _FakeNoTags.new : _FakeTags.new),
       isOrgAdminProvider.overrideWithValue(isAdmin),
     ],
-    child: const MaterialApp(home: TagsScreen()),
+    child: MaterialApp(theme: AppTheme.light, home: TagsScreen()),
   );
 
   /// The routing list, whose fixture carries every state a rule can be in:
@@ -253,7 +253,7 @@ void main() {
           ),
           isOrgAdminProvider.overrideWithValue(isAdmin),
         ],
-        child: const MaterialApp(home: RoutingScreen()),
+        child: MaterialApp(theme: AppTheme.light, home: RoutingScreen()),
       );
 
   /// The rule form over a button, with the people and team pickers stubbed.
@@ -276,6 +276,7 @@ void main() {
       ]),
     ],
     child: MaterialApp(
+      theme: AppTheme.light,
       home: Scaffold(
         body: Builder(
           builder: (context) => Center(
@@ -300,7 +301,7 @@ void main() {
           ),
           isOrgAdminProvider.overrideWithValue(isAdmin),
         ],
-        child: const MaterialApp(home: EscalationScreen()),
+        child: MaterialApp(theme: AppTheme.light, home: EscalationScreen()),
       );
 
   /// The policy form over a button. `people` omits the deactivated target for
@@ -326,6 +327,7 @@ void main() {
       ]),
     ],
     child: MaterialApp(
+      theme: AppTheme.light,
       home: Scaffold(
         body: Builder(
           builder: (context) => Center(
@@ -360,12 +362,13 @@ void main() {
       ),
       isOrgAdminProvider.overrideWithValue(isAdmin),
     ],
-    child: const MaterialApp(home: BusinessHoursScreen()),
+    child: MaterialApp(theme: AppTheme.light, home: BusinessHoursScreen()),
   );
 
   /// The holiday sheet over a button, with a calendar that already carries
   /// 25 December so the duplicate warning has something to warn about.
   Widget holidayFormApp() => MaterialApp(
+    theme: AppTheme.light,
     home: Scaffold(
       body: Builder(
         builder: (context) => Center(
@@ -379,6 +382,7 @@ void main() {
   );
 
   Widget weekFormApp() => MaterialApp(
+    theme: AppTheme.light,
     home: Scaffold(
       body: Builder(
         builder: (context) => Center(
@@ -401,7 +405,7 @@ void main() {
           ),
           isOrgAdminProvider.overrideWithValue(isAdmin),
         ],
-        child: const MaterialApp(home: ApiTokensScreen()),
+        child: MaterialApp(theme: AppTheme.light, home: ApiTokensScreen()),
       );
 
   /// Your own tokens. No role override: the screen has no gate, because the
@@ -412,12 +416,13 @@ void main() {
         empty ? _FakeNoMyTokens.new : _FakeMyTokens.new,
       ),
     ],
-    child: const MaterialApp(home: MyApiTokensScreen()),
+    child: MaterialApp(theme: AppTheme.light, home: MyApiTokensScreen()),
   );
 
   /// A button that opens the create sheet, so it renders the way it is really
   /// reached: over a screen, with the keyboard inset in play.
   Widget tokenFormApp() => MaterialApp(
+    theme: AppTheme.light,
     home: Scaffold(
       body: Builder(
         builder: (context) => ElevatedButton(
@@ -438,13 +443,14 @@ void main() {
           ),
           isOrgAdminProvider.overrideWithValue(isAdmin),
         ],
-        child: const MaterialApp(home: InboundEmailScreen()),
+        child: MaterialApp(theme: AppTheme.light, home: InboundEmailScreen()),
       );
 
   /// A button that opens the mailbox form, so it renders the way it is really
   /// reached: over a screen, with the keyboard inset in play.
   Widget mailboxFormApp() => ProviderScope(
     child: MaterialApp(
+      theme: AppTheme.light,
       home: Scaffold(
         body: Builder(
           builder: (context) => ElevatedButton(
@@ -466,11 +472,12 @@ void main() {
           ),
           isOrgAdminProvider.overrideWithValue(isAdmin),
         ],
-        child: const MaterialApp(home: ApprovalRulesScreen()),
+        child: MaterialApp(theme: AppTheme.light, home: ApprovalRulesScreen()),
       );
 
   Widget approvalRuleFormApp() => ProviderScope(
     child: MaterialApp(
+      theme: AppTheme.light,
       home: Scaffold(
         body: Builder(
           builder: (context) => ElevatedButton(
@@ -493,7 +500,7 @@ void main() {
           isOrgAdminProvider.overrideWithValue(isAdmin),
           orgPlanNameProvider.overrideWith((ref) async => 'Plan A'),
         ],
-        child: const MaterialApp(home: OrganizationScreen()),
+        child: MaterialApp(theme: AppTheme.light, home: OrganizationScreen()),
       );
 
   Widget organizationEditApp({required bool isAdmin}) => ProviderScope(
@@ -507,7 +514,7 @@ void main() {
       ),
       isOrgAdminProvider.overrideWithValue(isAdmin),
     ],
-    child: const MaterialApp(home: OrganizationEditScreen()),
+    child: MaterialApp(theme: AppTheme.light, home: OrganizationEditScreen()),
   );
 
   /// The reopen screen. The read is admin-only server-side, so `isAdmin` here
@@ -520,7 +527,7 @@ void main() {
           ),
           isOrgAdminProvider.overrideWithValue(isAdmin),
         ],
-        child: const MaterialApp(home: ReopenScreen()),
+        child: MaterialApp(theme: AppTheme.light, home: ReopenScreen()),
       );
 
   /// A button that opens the picker, so the sheet is rendered the way it is
@@ -552,6 +559,7 @@ void main() {
       ),
     ],
     child: MaterialApp(
+      theme: AppTheme.light,
       home: Scaffold(
         body: Builder(
           builder: (context) => Center(
@@ -577,6 +585,7 @@ void main() {
       notificationsProvider.overrideWith(_FakeAutomationNotifications.new),
     ],
     child: MaterialApp.router(
+      theme: AppTheme.light,
       routerConfig: GoRouter(
         initialLocation: '/here',
         routes: [
@@ -878,7 +887,10 @@ void main() {
         ),
       ),
     ],
-    child: const MaterialApp(home: LeadDetailScreen(leadId: 'l1')),
+    child: MaterialApp(
+      theme: AppTheme.light,
+      home: LeadDetailScreen(leadId: 'l1'),
+    ),
   );
 
   group('timesheet at 390px', () {
@@ -1203,8 +1215,8 @@ void main() {
 
       expect(
         find.text(
-          'Notifications arrive for CRM ticket activity, automation rules, '
-          'and updates from BottleCRM Support.',
+          'Notifications arrive for leads, tasks and tickets assigned to you, '
+          'automation rules, and updates from BottleCRM Support.',
         ),
         findsOneWidget,
       );
@@ -2864,7 +2876,7 @@ void main() {
         ),
         mailboxesProvider.overrideWith(_FakeLeadMailboxes.new),
       ],
-      child: MaterialApp(home: screen),
+      child: MaterialApp(theme: AppTheme.light, home: screen),
     );
 
     for (final scale in [1.0, 1.5]) {
@@ -3055,13 +3067,11 @@ void main() {
       );
     });
 
-    testWidgets('flags a rule that gates closes nobody can clear', (
-      tester,
-    ) async {
+    testWidgets('flags a rule that only managers can clear', (tester) async {
       await pump(tester, approvalRulesApp(isAdmin: true));
 
-      expect(find.text('Nobody can clear'), findsOneWidget);
-      expect(find.textContaining('There is no manager role'), findsOneWidget);
+      expect(find.text('Team managers only'), findsOneWidget);
+      expect(find.text(managersOnlyWarning), findsOneWidget);
     });
 
     testWidgets('says nothing about shadowing when no two rules match alike', (
@@ -3081,7 +3091,7 @@ void main() {
       expect(find.text('Never runs'), findsOneWidget);
       expect(find.textContaining('was written later'), findsOneWidget);
       // That row carries three flags at once, which is the widest one gets.
-      expect(find.text('Nobody can clear'), findsOneWidget);
+      expect(find.text('Team managers only'), findsOneWidget);
       expect(find.text('3 waiting'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
@@ -3127,8 +3137,8 @@ void main() {
 
       expect(find.text('Cleared by any admin'), findsOneWidget);
 
-      // Switching to the role that matches nobody, with nobody named, is the
-      // configuration that strands every ticket it gates.
+      // Switching to manager with nobody named leaves out every ticket outside
+      // a manager's team.
       //
       // The sheet's scrollable has to be named: every TextField in it carries
       // one of its own, so an unqualified `scrollUntilVisible` finds several
@@ -3145,11 +3155,11 @@ void main() {
       );
       await tester.tap(find.text('Admin'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Manager (matches nobody yet)').last);
+      await tester.tap(find.text('Manager').last);
       await tester.pumpAndSettle();
 
-      expect(find.text('Cleared by nobody'), findsOneWidget);
-      expect(find.textContaining('cannot be closed by anyone'), findsOneWidget);
+      expect(find.text('Cleared by the team’s manager'), findsOneWidget);
+      expect(find.text(managersOnlyWarning), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });
@@ -3192,7 +3202,7 @@ void main() {
           ],
         ),
       ],
-      child: const MaterialApp(home: OrgCreateScreen()),
+      child: MaterialApp(theme: AppTheme.light, home: OrgCreateScreen()),
     );
 
     for (final scale in [1.0, 1.5]) {
@@ -3200,7 +3210,7 @@ void main() {
         tester,
       ) async {
         await pump(tester, orgCreateApp(), textScale: scale);
-        expect(find.text('What kind of business is this?'), findsOneWidget);
+        expect(find.text('Kind of business (optional)'), findsOneWidget);
         expect(tester.takeException(), isNull);
       });
     }
@@ -3282,6 +3292,7 @@ void main() {
       ],
       bool truncated = false,
     }) => MaterialApp(
+      theme: AppTheme.light,
       home: Scaffold(
         body: Builder(
           builder: (context) => ElevatedButton(
@@ -3407,7 +3418,7 @@ void main() {
         profileProvider.overrideWith(_FakeAlertProfile.new),
         myAccessTokensProvider.overrideWith(_FakeNoMyTokens.new),
       ],
-      child: const MaterialApp(home: ProfileScreen()),
+      child: MaterialApp(theme: AppTheme.light, home: ProfileScreen()),
     );
 
     Widget leadFeedApp() => ProviderScope(
@@ -3423,12 +3434,14 @@ void main() {
         notificationsProvider.overrideWith(_FakeLeadAlertNotifications.new),
       ],
       child: MaterialApp(
+        theme: AppTheme.light,
         builder: (context, child) => PushHost(child: child!),
         home: const Scaffold(body: Text('home')),
       ),
     );
 
     Widget promptApp() => MaterialApp(
+      theme: AppTheme.light,
       home: Builder(
         builder: (context) => Scaffold(
           body: Center(
@@ -3444,8 +3457,12 @@ void main() {
     for (final scale in [1.0, 1.5]) {
       testWidgets('profile switches fit, text scale $scale', (tester) async {
         await pump(tester, profileApp(), textScale: scale);
-        await tester.ensureVisible(find.text('Lead alerts on the phone'));
-        await tester.pumpAndSettle();
+        for (final label in ['Leads', 'Tasks', 'Tickets', 'Estimates']) {
+          final row = find.widgetWithText(SwitchListTile, label);
+          await tester.ensureVisible(row);
+          await tester.pumpAndSettle();
+          expect(row, findsOneWidget, reason: label);
+        }
         expect(find.text('Lead alerts by email'), findsOneWidget);
         expect(tester.takeException(), isNull);
       });
@@ -3508,7 +3525,7 @@ void main() {
         await pump(tester, promptApp(), textScale: scale);
         await tester.tap(find.text('open'));
         await tester.pumpAndSettle();
-        expect(find.text('Get lead alerts'), findsOneWidget);
+        expect(find.text('Get alerts on this phone'), findsOneWidget);
         expect(tester.takeException(), isNull);
       });
     }
@@ -3688,6 +3705,7 @@ void main() {
   /// The form pushed on top of a parent route, because a successful save pops
   /// back to the list and a single-route test router has nothing to pop.
   Widget routedForm(Widget screen) => MaterialApp.router(
+    theme: AppTheme.light,
     routerConfig: GoRouter(
       initialLocation: '/here/edit',
       routes: [
@@ -5175,6 +5193,7 @@ void main() {
         'Harbour Road flat rebuild, with the sea-view terrace, the parking '
         'garage and the second-floor extension';
     const longAccount = 'Northwind Traders International Holdings Limited';
+    const longPerson = 'Alexandra Featherstonehaugh-Montgomery';
     final project = <String, dynamic>{
       'id': pid,
       'name': longName,
@@ -5299,6 +5318,27 @@ void main() {
         ),
         'GET ${path(ApiConfig.tasks)}': (_) =>
             http.Response(jsonEncode({'tasks': []}), 200),
+        'GET ${path(ApiConfig.accounts)}': (_) => http.Response(
+          jsonEncode({
+            'active_accounts': {
+              'open_accounts': [
+                {'id': 'a1', 'name': longAccount},
+              ],
+            },
+          }),
+          200,
+        ),
+        'GET ${path(ApiConfig.teamsAndUsers)}': (_) => http.Response(
+          jsonEncode({
+            'profiles': [
+              {
+                'id': 'pr1',
+                'user_details': {'name': longPerson},
+              },
+            ],
+          }),
+          200,
+        ),
       };
       ApiService().setClientForTesting(
         MockClient(
@@ -5318,6 +5358,24 @@ void main() {
 
     for (final scale in [1.0, 1.5]) {
       final at = 'text $scale';
+
+      testWidgets('the list filtered by a long account and person, $at', (
+        tester,
+      ) async {
+        await pump(tester, app(const ProjectsListScreen()), textScale: scale);
+        for (final (any, name) in [
+          ('Any account', longAccount),
+          ('Any person', longPerson),
+        ]) {
+          await tester.tap(find.text(any));
+          await tester.pumpAndSettle();
+          await tester.tap(find.widgetWithText(ListTile, name));
+          await tester.pumpAndSettle();
+          expect(find.widgetWithText(TextButton, name), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        }
+        _expectTappablesThumbSized(tester);
+      });
 
       testWidgets('the list with long names, $at', (tester) async {
         await pump(tester, app(const ProjectsListScreen()), textScale: scale);
@@ -7234,6 +7292,9 @@ class _FakeAlertProfile extends ProfileNotifier {
   Future<Profile> build() async => const Profile(
     id: 'p1',
     user: AuthUser(id: 'u1', email: 'user@example.com', name: 'Ada Lovelace'),
+    taskAlertsPush: true,
+    ticketAlertsPush: true,
+    estimateAlertsPush: true,
   );
 }
 

@@ -129,6 +129,34 @@ class RuleLinkSpec {
   }
 }
 
+/// A trigger besides created and updated, read as "Ticket [label]".
+class RuleEvent {
+  final String key;
+  final String label;
+
+  const RuleEvent({required this.key, this.label = ''});
+
+  /// Reads an `AutomationCatalogueEvent`.
+  factory RuleEvent.fromJson(Map<String, dynamic> json) {
+    final w = api.AutomationCatalogueEvent.fromJson(json);
+    final key = w.key ?? '';
+    return RuleEvent(key: key, label: _label(w.label, key));
+  }
+}
+
+class RuleTag {
+  final String id;
+  final String name;
+
+  const RuleTag({required this.id, this.name = ''});
+
+  /// Reads an `AutomationCatalogueTag`.
+  factory RuleTag.fromJson(Map<String, dynamic> json) {
+    final w = api.AutomationCatalogueTag.fromJson(json);
+    return RuleTag(id: w.id ?? '', name: w.name ?? '');
+  }
+}
+
 class RuleParent {
   final String key;
   final String label;
@@ -149,6 +177,15 @@ class AutomationObject {
   final List<RuleField> fields;
   final RuleParent? parent;
   final List<RuleLinkSpec> links;
+  final List<RuleEvent> events;
+  final bool hasTags;
+
+  /// The fields a date trigger may name; empty on a server older than 1.59.0.
+  final List<String> dateFields;
+
+  /// Whether a rule may run every day or week; false on a server older than
+  /// 1.60.0.
+  final bool repeats;
 
   const AutomationObject({
     required this.key,
@@ -157,6 +194,10 @@ class AutomationObject {
     this.fields = const [],
     this.parent,
     this.links = const [],
+    this.events = const [],
+    this.hasTags = false,
+    this.dateFields = const [],
+    this.repeats = false,
   });
 
   /// Reads an `AutomationCatalogueObject`.
@@ -178,6 +219,13 @@ class AutomationObject {
         for (final l in w.links ?? const <api.AutomationCatalogueLink>[])
           RuleLinkSpec.fromJson(l.json),
       ],
+      events: [
+        for (final e in w.events ?? const <api.AutomationCatalogueEvent>[])
+          RuleEvent.fromJson(e.json),
+      ],
+      hasTags: w.hasTags ?? false,
+      dateFields: w.dateFields ?? const [],
+      repeats: w.repeats ?? false,
     );
   }
 }
@@ -190,8 +238,12 @@ class AutomationCatalogue {
   final List<String> actions;
   final List<RulePerson> people;
   final List<RuleEndpoint> endpoints;
+  final List<RuleTag> tags;
   final int maxConditions;
   final int maxActions;
+
+  /// The longest a rule may wait; 0 on a server older than 1.58.0.
+  final int maxWaitHours;
 
   const AutomationCatalogue({
     this.objects = const [],
@@ -200,8 +252,10 @@ class AutomationCatalogue {
     this.actions = const [],
     this.people = const [],
     this.endpoints = const [],
+    this.tags = const [],
     this.maxConditions = 20,
     this.maxActions = 10,
+    this.maxWaitHours = 0,
   });
 
   /// Reads an `AutomationCatalogueResponse`.
@@ -224,8 +278,13 @@ class AutomationCatalogue {
             in w.endpoints ?? const <api.AutomationCatalogueEndpoint>[])
           RuleEndpoint.fromJson(e.json),
       ],
+      tags: [
+        for (final t in w.tags ?? const <api.AutomationCatalogueTag>[])
+          RuleTag.fromJson(t.json),
+      ],
       maxConditions: w.limits?.conditions ?? 20,
       maxActions: w.limits?.actions ?? 10,
+      maxWaitHours: w.limits?.waitHours ?? 0,
     );
   }
 }
@@ -235,7 +294,29 @@ class TriggerDraft {
   String? field;
   dynamic to;
 
-  TriggerDraft({this.event = 'created', this.field, this.to});
+  /// Only on a date trigger: days after the date, negative for before.
+  int days;
+
+  /// Only on a schedule: 0 for Monday to 6 for Sunday, null for every day.
+  int? weekday;
+
+  /// The rest is only on a button trigger.
+  String label;
+  String who;
+  bool confirm;
+  String? ask;
+
+  TriggerDraft({
+    this.event = 'created',
+    this.field,
+    this.to,
+    this.days = 0,
+    this.weekday,
+    this.label = '',
+    this.who = 'everyone',
+    this.confirm = false,
+    this.ask,
+  });
 
   factory TriggerDraft.fromJson(dynamic json) {
     final m = _map(json);
@@ -244,11 +325,26 @@ class TriggerDraft {
       event: _str(m['event'], 'created'),
       field: field is String ? field : null,
       to: _clone(m['to']),
+      days: m['days'] is int ? m['days'] as int : 0,
+      weekday: m['weekday'] is int ? m['weekday'] as int : null,
+      label: _str(m['label']),
+      who: _str(m['who'], 'everyone'),
+      confirm: m['confirm'] == true,
+      ask: m['ask'] is String ? m['ask'] as String : null,
     );
   }
 
-  TriggerDraft copy() =>
-      TriggerDraft(event: event, field: field, to: _clone(to));
+  TriggerDraft copy() => TriggerDraft(
+    event: event,
+    field: field,
+    to: _clone(to),
+    days: days,
+    weekday: weekday,
+    label: label,
+    who: who,
+    confirm: confirm,
+    ask: ask,
+  );
 }
 
 class ConditionDraft {
@@ -296,6 +392,10 @@ class AutomationRule {
   final List<ConditionDraft> conditions;
   final List<ActionDraft> actions;
   final bool isActive;
+  final bool stopProcessing;
+
+  /// Hours between the change and the actions; null acts at once.
+  final int? waitHours;
   final RulePerson? owner;
   final DateTime? switchedOnAt;
   final String pausedReason;
@@ -309,6 +409,8 @@ class AutomationRule {
     this.conditions = const [],
     this.actions = const [],
     this.isActive = false,
+    this.stopProcessing = false,
+    this.waitHours,
     this.owner,
     this.switchedOnAt,
     this.pausedReason = '',
@@ -328,6 +430,8 @@ class AutomationRule {
       conditions: _maps(w.conditions).map(ConditionDraft.fromJson).toList(),
       actions: _maps(w.actions).map(ActionDraft.fromJson).toList(),
       isActive: w.isActive ?? false,
+      stopProcessing: w.stopProcessing ?? false,
+      waitHours: w.waitHours,
       owner: owner == null ? null : RulePerson.fromJson(owner.json),
       switchedOnAt: DateTime.tryParse(w.switchedOnAt ?? ''),
       pausedReason: w.pausedReason ?? '',
@@ -342,6 +446,9 @@ class AutomationRuleRow extends AutomationRule {
   final int runs7d;
   final int failures7d;
 
+  /// Records the rule is waiting to act on.
+  final int waiting;
+
   const AutomationRuleRow({
     required super.id,
     super.name,
@@ -351,6 +458,8 @@ class AutomationRuleRow extends AutomationRule {
     super.conditions,
     super.actions,
     super.isActive,
+    super.stopProcessing,
+    super.waitHours,
     super.owner,
     super.switchedOnAt,
     super.pausedReason,
@@ -358,6 +467,7 @@ class AutomationRuleRow extends AutomationRule {
     this.statusText = '',
     this.runs7d = 0,
     this.failures7d = 0,
+    this.waiting = 0,
   });
 
   /// Reads a `RuleRow`: a `Rule` with its status and last week's counts.
@@ -373,6 +483,8 @@ class AutomationRuleRow extends AutomationRule {
       conditions: rule.conditions,
       actions: rule.actions,
       isActive: rule.isActive,
+      stopProcessing: rule.stopProcessing,
+      waitHours: rule.waitHours,
       owner: rule.owner,
       switchedOnAt: rule.switchedOnAt,
       pausedReason: rule.pausedReason,
@@ -380,6 +492,7 @@ class AutomationRuleRow extends AutomationRule {
       statusText: w.statusText ?? '',
       runs7d: w.runs7d ?? 0,
       failures7d: w.failures7d ?? 0,
+      waiting: w.waiting ?? 0,
     );
   }
 }
@@ -440,6 +553,10 @@ class AutomationRun {
   final int skippedCount;
   final String? triggeredByRuleName;
 
+  /// Who clicked the button that started the run, null for any other run.
+  final String? clickedByName;
+  final String answer;
+
   const AutomationRun({
     required this.id,
     this.createdAt,
@@ -451,6 +568,8 @@ class AutomationRun {
     this.steps = const [],
     this.skippedCount = 0,
     this.triggeredByRuleName,
+    this.clickedByName,
+    this.answer = '',
   });
 
   /// Reads a `Run`.
@@ -471,6 +590,40 @@ class AutomationRun {
       ],
       skippedCount: w.skippedCount ?? 0,
       triggeredByRuleName: byName.isEmpty ? null : byName,
+      clickedByName: w.clickedBy == null
+          ? null
+          : (w.clickedBy!.name ?? '').isEmpty
+          ? 'a member'
+          : w.clickedBy!.name,
+      answer: w.answer ?? '',
+    );
+  }
+}
+
+/// One button of a record the person may tap.
+class RecordButton {
+  final String id;
+  final String label;
+  final bool confirm;
+
+  /// The question to ask first, null for none.
+  final String? ask;
+
+  const RecordButton({
+    required this.id,
+    required this.label,
+    this.confirm = false,
+    this.ask,
+  });
+
+  factory RecordButton.fromJson(Map<String, dynamic> json) {
+    final w = api.Button.fromJson(json);
+    final ask = w.ask ?? '';
+    return RecordButton(
+      id: w.id ?? '',
+      label: w.label ?? '',
+      confirm: w.confirm ?? false,
+      ask: ask.isEmpty ? null : ask,
     );
   }
 }
@@ -501,6 +654,8 @@ class RuleDraft {
   String match;
   List<ConditionDraft> conditions;
   List<ActionDraft> actions;
+  bool stopProcessing;
+  int? waitHours;
 
   RuleDraft({
     this.name = '',
@@ -509,6 +664,8 @@ class RuleDraft {
     this.match = 'all',
     List<ConditionDraft>? conditions,
     List<ActionDraft>? actions,
+    this.stopProcessing = false,
+    this.waitHours,
   }) : trigger = trigger ?? TriggerDraft(),
        conditions = conditions ?? [],
        actions = actions ?? [];
@@ -522,6 +679,8 @@ class RuleDraft {
     match: rule.match,
     conditions: rule.conditions,
     actions: rule.actions,
+    stopProcessing: rule.stopProcessing,
+    waitHours: rule.waitHours,
   ).copy();
 
   RuleDraft copy() => RuleDraft(
@@ -531,5 +690,7 @@ class RuleDraft {
     match: match,
     conditions: [for (final c in conditions) c.copy()],
     actions: [for (final a in actions) a.copy()],
+    stopProcessing: stopProcessing,
+    waitHours: waitHours,
   );
 }

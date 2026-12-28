@@ -33,7 +33,7 @@
    * server-derived from the JWT and the profile. A form that collects them is
    * a form that can be edited to claim them.
    */
-  import { enhance } from '$app/forms';
+  import { enhance } from '#lib/enhance.js';
   import { untrack } from 'svelte';
   import RecordFieldInputs from '#lib/v2/components/RecordFieldInputs.svelte';
   import PageHeader from '#lib/v2/components/PageHeader.svelte';
@@ -248,9 +248,9 @@
               <select bind:value={contactId} disabled={!accountId}>
                 <option value="">{accountId ? 'Choose a contact' : 'Pick an account first'}</option>
                 {#each contactOptions as c (c.id)}
-                  <option value={c.id}
-                    >{c.name}{c.account_name ? ` · ${c.account_name}` : ''}</option
-                  >
+                  <option value={c.id}>
+                    {c.name}{c.account_name ? ` · ${c.account_name}` : ''}
+                  </option>
                 {/each}
               </select>
             </label>
@@ -369,8 +369,14 @@
         </div>
 
         <div class="v2-card" style="padding:16px 18px;margin-top:14px">
-          <div class="v2-label" style="margin-bottom:8px">Notes to the customer</div>
-          <textarea rows="3" bind:value={notes} placeholder="Appears on the invoice"></textarea>
+          <label for="invoice-notes" class="v2-label" style="display:block;margin-bottom:8px">
+            Notes to the customer
+          </label>
+          <textarea
+            id="invoice-notes"
+            rows="3"
+            bind:value={notes}
+            placeholder="Appears on the invoice"></textarea>
         </div>
         {#if data.customFields?.length}
           <div class="v2-card" style="padding:16px 18px;margin-top:14px">
@@ -460,10 +466,8 @@
   }
   .f > span {
     display: block;
-    font-size: 11px;
+    font-size: var(--v2-text-sm);
     font-weight: 600;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
     color: var(--v2-slate);
     margin-bottom: 4px;
   }
@@ -473,10 +477,10 @@
     width: 100%;
     padding: 7px 9px;
     font: inherit;
-    font-size: 13px;
+    font-size: var(--v2-text-md);
     color: var(--v2-ink);
     background: var(--v2-card);
-    border: 1px solid var(--v2-line);
+    border: 1px solid var(--v2-control);
     border-radius: 6px;
   }
   textarea {
@@ -486,23 +490,23 @@
   input:focus,
   select:focus,
   textarea:focus {
-    outline: 2px solid var(--v2-ember);
+    outline: 2px solid var(--v2-accent);
     outline-offset: -1px;
   }
   input[type='number'] {
     font-family: var(--v2-mono);
-    font-size: 12.5px;
+    font-size: var(--v2-text-sm);
   }
 
   .field-err {
     display: block;
     margin-top: 4px;
-    font-size: 12px;
+    font-size: var(--v2-text-sm);
     color: var(--v2-clay);
   }
   .hint {
     margin: 10px 0 0;
-    font-size: 11.5px;
+    font-size: var(--v2-text-xs);
     color: var(--v2-slate);
     line-height: 1.5;
   }
@@ -511,7 +515,7 @@
     gap: 7px;
     align-items: flex-start;
     margin: 12px 0 0;
-    font-size: 12px;
+    font-size: var(--v2-text-sm);
     color: var(--v2-clay);
     line-height: 1.5;
   }
@@ -521,11 +525,11 @@
   .new-error {
     margin: 0;
     padding: 9px 12px;
-    font-size: 12.5px;
+    font-size: var(--v2-text-sm);
     color: var(--v2-clay);
     background: color-mix(in srgb, var(--v2-clay) 8%, transparent);
     border: 1px solid color-mix(in srgb, var(--v2-clay) 25%, transparent);
-    border-radius: 7px;
+    border-radius: 6px;
   }
   .warn :global(svg) {
     flex: none;
@@ -538,7 +542,7 @@
   }
   .empty {
     margin: 0;
-    font-size: 12.5px;
+    font-size: var(--v2-text-sm);
     color: var(--v2-slate);
     line-height: 1.5;
   }
@@ -551,7 +555,7 @@
     grid-template-columns: auto 1fr;
     gap: 5px 14px;
     margin: 0;
-    font-size: 12.5px;
+    font-size: var(--v2-text-sm);
   }
   .derived dt {
     color: var(--v2-slate);
@@ -563,6 +567,12 @@
   @media (max-width: 560px) {
     .grid2 {
       grid-template-columns: 1fr;
+    }
+    .derived {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .derived dd {
+      margin-bottom: 6px;
     }
   }
 </style>

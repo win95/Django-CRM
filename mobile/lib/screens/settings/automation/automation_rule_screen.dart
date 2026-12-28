@@ -154,9 +154,21 @@ class _AutomationRuleScreenState extends ConsumerState<AutomationRuleScreen> {
     final offered = {for (final r in recipientsFor(next)) r.value};
     final offeredTypes = actionTypes(c, next);
     final hasParent = taskParentLabel(next) != null;
+    final keepsEvent = eventOptions(
+      next,
+    ).any((e) => e.value == d.trigger.event);
     setState(() {
       d.objectKey = key;
-      d.trigger = TriggerDraft(event: d.trigger.event);
+      if (d.trigger.event != 'button') {
+        final event = keepsEvent ? d.trigger.event : 'created';
+        d.trigger = event == 'date'
+            ? TriggerDraft(
+                event: event,
+                field: next!.dateFields.first,
+                days: -1,
+              )
+            : TriggerDraft(event: event, weekday: d.trigger.weekday);
+      }
       d.conditions = [];
       d.actions = [
         for (final a in d.actions)
@@ -612,6 +624,22 @@ class _AutomationRuleScreenState extends ConsumerState<AutomationRuleScreen> {
     final String text;
     if (t.event == 'created') {
       text = '${object.label} created';
+    } else if (t.event == 'button') {
+      text = t.label.isEmpty
+          ? 'Set the button label'
+          : '${object.label} button "${t.label}"';
+    } else if (t.event == 'date' || t.event == 'schedule') {
+      final sentence = triggerSentence(
+        AutomationRule(id: '', objectKey: d.objectKey, trigger: t),
+        catalogue,
+      );
+      text = '${object.label}: $sentence';
+    } else if (t.event != 'updated') {
+      final label = eventOptions(
+        object,
+        t.event,
+      ).firstWhere((e) => e.value == t.event).label;
+      text = '${object.label} $label';
     } else if (field == null || field.isEmpty) {
       text = '${object.label} updated';
     } else {
@@ -795,6 +823,55 @@ class _AutomationRuleScreenState extends ConsumerState<AutomationRuleScreen> {
             'A rule can have at most ${catalogue.maxActions} actions.',
             style: AppTypography.caption.copyWith(
               color: AppColors.textSecondary,
+            ),
+          ),
+        if (catalogue.maxWaitHours > 0 && runsOnChange(d.trigger.event)) ...[
+          const SizedBox(height: 8),
+          DropdownButtonFormField<int?>(
+            key: const Key('rule-wait'),
+            initialValue: d.waitHours,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Wait before acting',
+              border: OutlineInputBorder(),
+            ),
+            items: [
+              const DropdownMenuItem(value: null, child: Text('Act at once')),
+              for (final h in waitOptions(d.waitHours, catalogue.maxWaitHours))
+                DropdownMenuItem(value: h, child: Text(waitLabel(h))),
+            ],
+            onChanged: (v) => setState(() => d.waitHours = v),
+          ),
+          if (d.waitHours != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              'The record is checked again then, and nothing happens if it '
+              'no longer matches. If it sets the rule off again first, the '
+              'wait starts over.',
+              style: AppTypography.caption.copyWith(
+                color: AppColors.textSecondary,
+              ),
+            ),
+          ],
+        ],
+        // The section paints its own background, which would hide the ink.
+        if (runsOnChange(d.trigger.event))
+          Material(
+            type: MaterialType.transparency,
+            child: SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              value: d.stopProcessing,
+              onChanged: (v) => setState(() => d.stopProcessing = v),
+              title: Text(
+                'Stop processing later rules',
+                style: AppTypography.body,
+              ),
+              subtitle: Text(
+                'Rules after this one in the list skip any change it matches.',
+                style: AppTypography.caption.copyWith(
+                  color: AppColors.textSecondary,
+                ),
+              ),
             ),
           ),
       ],

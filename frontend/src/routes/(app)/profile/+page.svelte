@@ -14,16 +14,17 @@
    * switch org, a real action that re-issues the token rather than editing a
    * field, so it goes through its own action and the copy says so.
    */
-  import { enhance, type SubmitFunction } from '$app/forms';
+  import type { SubmitFunction } from '$app/forms';
+  import { enhance } from '#lib/enhance.js';
   import PageHeader from '#lib/v2/components/PageHeader.svelte';
   import Pill from '#lib/v2/components/Pill.svelte';
   import Avatar from '#lib/v2/components/Avatar.svelte';
   import { relativeDays, shortDate, count } from '#lib/v2/format.js';
   import { ROLE_LABEL, ROLE_TONE } from '#lib/v2/enums.js';
-  import { KeyRound, Lock, ArrowLeftRight, CalendarDays } from '@lucide/svelte';
+  import { KeyRound, Lock, ArrowLeftRight, CalendarDays, Trash2 } from '@lucide/svelte';
   import { isOn, labelOf } from '#lib/v2/modules.js';
   import { asInternalPath } from '#lib/utils/paths.js';
-  import { DOCS_LEAD_ALERTS } from '#lib/v2/lead-alerts.js';
+  import { DOCS_NOTIFICATIONS } from '#lib/v2/lead-alerts.js';
   import type { PageProps } from './$types';
 
   let { data, form }: PageProps = $props();
@@ -31,6 +32,21 @@
   let p = $derived(data.profile);
 
   // Only the modules that are on: each row opens its module's page.
+  let showsLeads = $derived(isOn(data.modules, 'leads'));
+  let showsMorning = $derived(
+    p.daily_email !== null && (showsLeads || isOn(data.modules, 'tasks'))
+  );
+  // Each kind of alert that can also reach the phone, while its module is on.
+  let phoneAlerts = $derived(
+    (
+      [
+        ['leads', 'lead_alerts_push', 'Leads', 'Assigned to you, new, enquired again or waiting'],
+        ['tasks', 'task_alerts_push', 'Tasks', 'Assigned to you'],
+        ['tickets', 'ticket_alerts_push', 'Tickets', 'Assigned to you, or you are mentioned'],
+        ['invoices', 'estimate_alerts_push', 'Estimates', 'Approvals, and the client’s answer']
+      ] as const
+    ).filter(([module]) => isOn(data.modules, module))
+  );
   let workRows = $derived(
     [
       { key: 'goals', path: '/goals', body: 'Your quota and how it is pacing' },
@@ -140,12 +156,12 @@
               <Avatar {name} size={46} />
               <div style="min-width:0">
                 <div style="font-weight:640;font-size:15px">{name}</div>
-                <div class="v2-sub" style="font-size:12.5px">{p.user_details.email}</div>
+                <div class="v2-sub" style="font-size:var(--v2-text-sm)">{p.user_details.email}</div>
               </div>
             </div>
             <dl class="v2-kv">
               <dt>Phone</dt>
-              <dd class="v2-num" style="font-size:12px">{p.phone || '—'}</dd>
+              <dd class="v2-num" style="font-size:var(--v2-text-sm)">{p.phone || '—'}</dd>
               <dt>Teams</dt>
               <dd>{p.teams.join(', ') || '—'}</dd>
               <dt>Joined</dt>
@@ -162,8 +178,9 @@
             <div class="v2-setting">
               <div class="v2-setting-body">
                 <b>{o.name}</b>
-                <span class="v2-sub" style="font-size:11.5px">
-                  You are {ROLE_LABEL[o.role] === 'Admin' ? 'an admin' : 'a member'} here
+                <span class="v2-sub" style="font-size:var(--v2-text-xs)">
+                  You are {o.role === 'ADMIN' ? 'an' : 'a'}
+                  {ROLE_LABEL[o.role].toLowerCase()} here
                 </span>
               </div>
               {#if o.is_current}
@@ -184,7 +201,7 @@
         {#if switchError}
           <p class="v2-error" style="margin-top:9px">{switchError}</p>
         {/if}
-        <p class="v2-sub" style="font-size:11.5px;margin-top:11px">
+        <p class="v2-sub" style="font-size:var(--v2-text-xs);margin-top:11px">
           Switching organisation signs you in again with a new token. Which org you are in decides
           which records exist for you at all, so it is not a filter you can toggle.
         </p>
@@ -197,7 +214,7 @@
             <div class="v2-setting-body">
               <b>Role</b>
               <!-- Displayed, never editable from here. -->
-              <span class="v2-sub" style="font-size:11.5px">
+              <span class="v2-sub" style="font-size:var(--v2-text-xs)">
                 Set by an admin. You cannot change your own role.
               </span>
             </div>
@@ -210,12 +227,12 @@
           <a class="v2-setting" href={resolve('profile/tokens')}>
             <div class="v2-setting-body">
               <b>API tokens</b>
-              <span class="v2-sub" style="font-size:11.5px">
+              <span class="v2-sub" style="font-size:var(--v2-text-xs)">
                 Each one signs in as you, with your role.
               </span>
             </div>
             <KeyRound size={14} style="color:var(--v2-slate);flex:none" />
-            <span class="v2-num" style="font-size:13px;font-weight:600">
+            <span class="v2-num" style="font-size:var(--v2-text-md);font-weight:600">
               {count(p.active_token_count)}
             </span>
           </a>
@@ -223,7 +240,7 @@
             <a class="v2-setting" href={resolve('profile/calendar-feed')}>
               <div class="v2-setting-body">
                 <b>Calendar feed</b>
-                <span class="v2-sub" style="font-size:11.5px">
+                <span class="v2-sub" style="font-size:var(--v2-text-xs)">
                   Your open tasks in Google Calendar, Outlook or Apple Calendar.
                 </span>
               </div>
@@ -237,15 +254,24 @@
                    anyone who signed in with an emailed code. Nothing in the
                    payload says which was used, so this states what holds for
                    both rather than guessing. -->
-              <span class="v2-sub" style="font-size:11.5px">
+              <span class="v2-sub" style="font-size:var(--v2-text-xs)">
                 {p.user_details.email}, by Google or an emailed code. There is no password to
                 change.
               </span>
             </div>
           </div>
+          <a class="v2-setting" href={resolve('account/delete')}>
+            <div class="v2-setting-body">
+              <b>Delete account</b>
+              <span class="v2-sub" style="font-size:var(--v2-text-xs)">
+                Deactivated for 30 days, then deleted for good.
+              </span>
+            </div>
+            <Trash2 size={14} style="color:var(--v2-slate);flex:none" />
+          </a>
         </div>
 
-        {#if isOn(data.modules, 'leads')}
+        {#if showsMorning || phoneAlerts.length}
           <div class="v2-label" style="margin-bottom:10px">Alerts</div>
           <form
             class="v2-card"
@@ -256,28 +282,52 @@
                 update({ reset: false })}
             style="overflow:hidden;margin-bottom:20px"
           >
-            <label class="v2-setting">
-              <div class="v2-setting-body">
-                <b>Lead alerts by email</b>
-                <span class="v2-sub" style="font-size:11.5px">
-                  An email when a lead is assigned to you or enquires again.
-                </span>
-              </div>
-              <input type="checkbox" name="lead_alerts_email" checked={p.lead_alerts_email} />
-            </label>
-            <label class="v2-setting">
-              <div class="v2-setting-body">
-                <b>Lead alerts on the phone</b>
-                <span class="v2-sub" style="font-size:11.5px">
-                  A push to the BottleCRM app. In-app notifications are always kept.
-                  <a href={DOCS_LEAD_ALERTS} target="_blank" rel="noopener noreferrer">Read more</a>
-                </span>
-              </div>
-              <input type="checkbox" name="lead_alerts_push" checked={p.lead_alerts_push} />
-            </label>
+            {#if showsMorning}
+              <input type="hidden" name="shown" value="daily_email" />
+              <label class="v2-setting">
+                <div class="v2-setting-body">
+                  <b>Morning email</b>
+                  <span class="v2-sub" style="font-size:var(--v2-text-xs)">
+                    What you have to do today. Only sent when there is something.
+                  </span>
+                </div>
+                <input type="checkbox" name="daily_email" checked={p.daily_email} />
+              </label>
+            {/if}
+            {#if showsLeads}
+              <input type="hidden" name="shown" value="lead_alerts_email" />
+              <label class="v2-setting">
+                <div class="v2-setting-body">
+                  <b>Lead alerts by email</b>
+                  <span class="v2-sub" style="font-size:var(--v2-text-xs)">
+                    An email when a lead is assigned to you or enquires again.
+                  </span>
+                </div>
+                <input type="checkbox" name="lead_alerts_email" checked={p.lead_alerts_email} />
+              </label>
+            {/if}
+            {#if phoneAlerts.length}
+              <p class="v2-sub phone-note">
+                <b>On your phone.</b> A push to the BottleCRM app. In-app notifications are always
+                kept.
+                <a href={DOCS_NOTIFICATIONS} target="_blank" rel="noopener noreferrer">Read more</a>
+              </p>
+            {/if}
+            {#each phoneAlerts as [, name, label, what] (name)}
+              <input type="hidden" name="shown" value={name} />
+              <label class="v2-setting">
+                <div class="v2-setting-body">
+                  <b>{label}</b>
+                  <span class="v2-sub" style="font-size:var(--v2-text-xs)">{what}.</span>
+                </div>
+                <input type="checkbox" {name} aria-label="{label} on the phone" checked={p[name]} />
+              </label>
+            {/each}
             <div style="padding:12px 16px;display:flex;gap:10px;align-items:center">
               <button class="v2-btn v2-btn-primary" type="submit">Save alerts</button>
-              {#if alertsSaved}<span class="v2-sub" style="font-size:12px">Saved.</span>{/if}
+              {#if alertsSaved}<span class="v2-sub" style="font-size:var(--v2-text-sm)">
+                  Saved.
+                </span>{/if}
               {#if alertsError}<span class="v2-error">{alertsError}</span>{/if}
             </div>
           </form>
@@ -290,7 +340,7 @@
               <a class="v2-setting" href={resolve(asInternalPath(row.path))}>
                 <div class="v2-setting-body">
                   <b>{labelOf(data.modules, row.key)}</b>
-                  <span class="v2-sub" style="font-size:11.5px">{row.body}</span>
+                  <span class="v2-sub" style="font-size:var(--v2-text-xs)">{row.body}</span>
                 </div>
               </a>
             {/each}
@@ -306,5 +356,10 @@
      as the bare button was (the row uses flex; the form must not add a box). */
   .v2-inline-form {
     display: contents;
+  }
+  .phone-note {
+    margin: 0;
+    padding: 14px 14px 4px;
+    font-size: var(--v2-text-xs);
   }
 </style>

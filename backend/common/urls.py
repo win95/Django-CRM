@@ -1,5 +1,9 @@
 from django.urls import path
 
+from common.views.account_deletion_views import (
+    AccountDeletionView,
+    AccountRestoreView,
+)
 from common.views.app_views import (
     AppInstallView,
     AppListView,
@@ -27,6 +31,7 @@ from common.views.calendar_feed_views import (
 from common.views.custom_field_views import (
     CustomFieldDefinitionDetailView,
     CustomFieldDefinitionListCreateView,
+    FormulaFieldsView,
 )
 from common.views.dashboard_views import ActivityListView, ApiHomeView, ApiTodayView
 from common.views.device_views import DeviceTokenView
@@ -35,6 +40,7 @@ from common.views.document_views import (
     DocumentDownloadView,
     DocumentListView,
 )
+from common.views.history_views import RecordHistoryView
 from common.views.module_views import OrgModulesView
 from common.views.notification_views import (
     NotificationDetailView,
@@ -60,6 +66,11 @@ from common.views.pat_views import (
     OrgAccessTokenListView,
     PersonalAccessTokenDetailView,
     PersonalAccessTokenListCreateView,
+)
+from common.views.recycle_bin_views import (
+    RecycleBinDetailView,
+    RecycleBinListView,
+    RecycleBinRestoreView,
 )
 from common.views.saved_view_views import SavedViewDetailView, SavedViewListView
 from common.views.settings_views import DomainDetailView, DomainList
@@ -93,6 +104,12 @@ urlpatterns = [
     path("auth/profile/", ProfileDetailView.as_view(), name="profile_detail"),
     path("auth/switch-org/", OrgSwitchView.as_view(), name="switch_org"),
     path("auth/logout/", LogoutView.as_view(), name="logout"),
+    path(
+        "auth/account-deletion/",
+        AccountDeletionView.as_view(),
+        name="account_deletion",
+    ),
+    path("auth/account-restore/", AccountRestoreView.as_view(), name="account_restore"),
     # Google OAuth callback with PKCE (secure implementation)
     path("auth/google/callback/", GoogleOAuthCallbackView.as_view()),
     # Google ID token auth for mobile apps
@@ -182,6 +199,22 @@ urlpatterns = [
     path("api-settings/<uid:pk>/", DomainDetailView.as_view()),
     # Activities (for dashboard recent activities)
     path("activities/", ActivityListView.as_view(), name="activities"),
+    path("recycle-bin/", RecycleBinListView.as_view(), name="recycle_bin"),
+    path(
+        "recycle-bin/<uid:pk>/",
+        RecycleBinDetailView.as_view(),
+        name="recycle_bin_detail",
+    ),
+    path(
+        "recycle-bin/<uid:pk>/restore/",
+        RecycleBinRestoreView.as_view(),
+        name="recycle_bin_restore",
+    ),
+    path(
+        "activities/history/<str:object_key>/<uid:pk>/",
+        RecordHistoryView.as_view(),
+        name="record_history",
+    ),
     # Teams (merged from teams app)
     path("teams/", TeamsListView.as_view()),
     path("teams/<uid:pk>/", TeamsDetailView.as_view()),
@@ -195,6 +228,11 @@ urlpatterns = [
         "custom-fields/",
         CustomFieldDefinitionListCreateView.as_view(),
         name="custom_fields_list_create",
+    ),
+    path(
+        "custom-fields/formula-fields/",
+        FormulaFieldsView.as_view(),
+        name="custom_field_formula_fields",
     ),
     path(
         "custom-fields/<uid:pk>/",

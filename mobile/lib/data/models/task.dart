@@ -89,6 +89,9 @@ class Task {
   // the IDs to round-trip through the API; the detail view uses `assignedTo`.
   final List<String> assignedToIds;
   final RelatedEntity? relatedTo;
+
+  /// The people it is about.
+  final List<RelatedEntity> contacts;
   // Raw parent FK IDs from the API, exposed separately because the backend
   // serializes FKs as plain UUID strings (not nested objects), which the
   // `relatedTo` parser misses. Exactly one of these can be non-null per the
@@ -98,6 +101,14 @@ class Task {
   final String? caseId;
   final String? leadId;
   final String? projectId;
+
+  /// The main task, on a subtask.
+  final String? parentId;
+  final String parentTitle;
+
+  /// How many of its subtasks are done, on a list row. Both 0 without any.
+  final int subtasksDone;
+  final int subtasksTotal;
   final List<String> tags;
   // Resolved team names attached to the task (TaskSerializer returns nested
   // Team objects, but only the display name is used in the UI today).
@@ -121,11 +132,16 @@ class Task {
     this.assignedTo,
     this.assignedToIds = const [],
     this.relatedTo,
+    this.contacts = const [],
     this.accountId,
     this.opportunityId,
     this.caseId,
     this.leadId,
     this.projectId,
+    this.parentId,
+    this.parentTitle = '',
+    this.subtasksDone = 0,
+    this.subtasksTotal = 0,
     this.tags = const [],
     this.teamNames = const [],
     this.customFields = const {},
@@ -204,6 +220,7 @@ class Task {
     final assigned = w.assignedTo;
     final customFields = w.customFields;
     final createdByName = w.createdBy?.name?.trim() ?? '';
+    final progress = api.TaskList.fromJson(json).subtaskProgress;
 
     // Through django-crm 1.0.0 the parent links were bare ids; since 2026-05
     // they are `{id, name}`, which is also what fills [relatedTo].
@@ -246,11 +263,24 @@ class Task {
           if (p.id case final id? when id.isNotEmpty) id,
       ],
       relatedTo: relatedEntity,
+      contacts: [
+        for (final c in w.contacts ?? const <api.ContactLink>[])
+          if (c.id case final id? when id.isNotEmpty)
+            RelatedEntity(
+              id: id,
+              type: RelatedEntityType.contact,
+              title: _contactName(c),
+            ),
+      ],
       accountId: linkId(w.account, 'account'),
       opportunityId: linkId(w.opportunity, 'opportunity'),
       caseId: linkId(w.case_, 'case'),
       leadId: linkId(w.lead, 'lead'),
       projectId: w.project?.isNotEmpty == true ? w.project : null,
+      parentId: w.parent?.id,
+      parentTitle: w.parent?.title ?? '',
+      subtasksDone: progress?.done ?? 0,
+      subtasksTotal: progress?.total ?? 0,
       tags: [
         for (final t in w.tags ?? const <api.Tags>[])
           if (t.name case final name? when name.isNotEmpty) name,
@@ -266,6 +296,12 @@ class Task {
       createdByEmail: w.createdBy?.email,
       createdAt: DateTime.tryParse(w.createdAt ?? '') ?? DateTime.now(),
     );
+  }
+
+  static String _contactName(api.ContactLink c) {
+    final name = '${c.firstName ?? ''} ${c.lastName ?? ''}'.trim();
+    if (name.isNotEmpty) return name;
+    return c.email?.isNotEmpty == true ? c.email! : 'Unnamed contact';
   }
 
   /// Convert Task to JSON
@@ -295,6 +331,7 @@ class Task {
     String? caseId,
     String? leadId,
     String? projectId,
+    int? subtasksDone,
     List<String>? tags,
     List<String>? teamNames,
     Map<String, dynamic>? customFields,
@@ -313,11 +350,16 @@ class Task {
       assignedTo: assignedTo ?? this.assignedTo,
       assignedToIds: assignedToIds ?? this.assignedToIds,
       relatedTo: relatedTo ?? this.relatedTo,
+      contacts: contacts,
       accountId: accountId ?? this.accountId,
       opportunityId: opportunityId ?? this.opportunityId,
       caseId: caseId ?? this.caseId,
       leadId: leadId ?? this.leadId,
       projectId: projectId ?? this.projectId,
+      parentId: parentId,
+      parentTitle: parentTitle,
+      subtasksDone: subtasksDone ?? this.subtasksDone,
+      subtasksTotal: subtasksTotal,
       tags: tags ?? this.tags,
       teamNames: teamNames ?? this.teamNames,
       customFields: customFields ?? this.customFields,

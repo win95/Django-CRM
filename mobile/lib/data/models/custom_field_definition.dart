@@ -14,6 +14,10 @@ class CustomFieldDefinition {
   final List<CustomFieldOption> options;
   final bool isRequired;
 
+  /// Set on a calculated field, whose value the server works out from the
+  /// record's other fields. Read, never typed in: see [TypedCustomFields].
+  final String formula;
+
   /// Whether the field is offered as a list filter. Read by the settings
   /// screen only; the form renderer has no use for it.
   final bool isFilterable;
@@ -39,11 +43,16 @@ class CustomFieldDefinition {
     required this.fieldType,
     this.options = const [],
     this.isRequired = false,
+    this.formula = '',
     this.isFilterable = false,
     this.displayOrder = 0,
     this.isActive = true,
     this.recordsMissingValue = 0,
   });
+
+  String get typeLabel => formula.isEmpty
+      ? fieldType.label
+      : 'Calculated ${fieldType.label.toLowerCase()}';
 
   /// Reads a `CustomFieldDefinitionRow`, the `/api/custom-fields/` row.
   /// Detail responses send the plain `CustomFieldDefinition`, which is the
@@ -75,12 +84,19 @@ class CustomFieldDefinition {
       fieldType: CustomFieldType.fromString(w.fieldType),
       options: parsedOptions,
       isRequired: w.isRequired ?? false,
+      formula: w.formula ?? '',
       isFilterable: w.isFilterable ?? false,
       displayOrder: w.displayOrder ?? 0,
       isActive: w.isActive ?? true,
       recordsMissingValue: w.recordsMissingValue ?? 0,
     );
   }
+}
+
+/// The fields a person fills in, so not the calculated ones.
+extension TypedCustomFields on Iterable<CustomFieldDefinition> {
+  List<CustomFieldDefinition> get typed =>
+      where((d) => d.formula.isEmpty).toList(growable: false);
 }
 
 class CustomFieldOption {
@@ -177,7 +193,7 @@ Map<String, String> missingRequiredCustomFields(
   Map<String, dynamic> values,
 ) {
   return {
-    for (final def in definitions)
+    for (final def in definitions.typed)
       if (def.isRequired &&
           def.fieldType != CustomFieldType.checkbox &&
           _isBlank(values[def.key]))
@@ -209,6 +225,45 @@ Map<String, String> customFieldProblems(
   };
 }
 
+/// The server's sentence for each field in [definitions] that a refused save
+/// named, keyed by field key, such as `{'budget': 'Budget is required'}`.
+///
+/// A refused save answers `errors.custom_fields`, such as
+/// `{"budget": "is required"}`, with a message or a list of them per key, as
+/// `saveRefusal` reads it on the web. A key with no field in [definitions] is left out: the form
+/// has nowhere to put it, so the save's own message still carries it.
+Map<String, String> customFieldRefusal(
+  Object? body,
+  List<CustomFieldDefinition> definitions,
+) {
+  final errors = body is Map ? body['errors'] : null;
+  final raw = errors is Map ? errors['custom_fields'] : null;
+  if (raw is! Map) return const {};
+  final result = <String, String>{};
+  for (final def in definitions.typed) {
+    final detail = raw[def.key];
+    final text = detail is List ? detail.join(' ') : detail?.toString();
+    if (text == null || text.trim().isEmpty) continue;
+    result[def.key] = '${def.label} ${text.trim()}';
+  }
+  return result;
+}
+
+/// [errors] less the fields whose value differs between [before] and
+/// [after], so a field's message goes once that field is edited and the
+/// others stay.
+Map<String, String> withoutEditedFields(
+  Map<String, String> errors,
+  Map<String, dynamic> before,
+  Map<String, dynamic> after,
+) {
+  if (errors.isEmpty) return errors;
+  return {
+    for (final entry in errors.entries)
+      if (before[entry.key] == after[entry.key]) entry.key: entry.value,
+  };
+}
+
 /// [values] with an explicit `false` for each checkbox they leave unset. An
 /// unticked box sends nothing otherwise, and the server reads a required
 /// checkbox with no value as missing.
@@ -218,7 +273,7 @@ Map<String, dynamic> sendableCustomFields(
 ) {
   return {
     ...values,
-    for (final def in definitions)
+    for (final def in definitions.typed)
       if (def.fieldType == CustomFieldType.checkbox && values[def.key] == null)
         def.key: false,
   };
@@ -281,6 +336,7 @@ String? validateCustomFieldDraft({
   required String targetModel,
   required CustomFieldType fieldType,
   required List<CustomFieldOption> options,
+  String? formula,
 }) {
   if (label.trim().isEmpty) return 'Give the field a label.';
   if (isCreate) {
@@ -292,6 +348,9 @@ String? validateCustomFieldDraft({
     if (!customFieldTargets.containsKey(targetModel)) {
       return 'Choose the record type this field belongs to.';
     }
+  }
+  if (formula != null) {
+    return formula.trim().isEmpty ? 'Write the formula.' : null;
   }
   if (fieldType == CustomFieldType.dropdown) {
     final rows = options.where((o) => o.label.trim().isNotEmpty).toList();
@@ -321,6 +380,9 @@ String? validateCustomFieldDraft({
 /// `options` rides only on a dropdown. `validate_definition_options` refuses a
 /// non-empty options list on any other type, so sending one turns a valid text
 /// field into a 400.
+///
+/// With a [formula] the field is calculated: its type is left off, because the
+/// server takes it from the result, and it is never required.
 Map<String, dynamic> customFieldCreatePayload({
   required String targetModel,
   required String key,
@@ -330,17 +392,19 @@ Map<String, dynamic> customFieldCreatePayload({
   required bool isFilterable,
   required int displayOrder,
   required List<CustomFieldOption> options,
+  String? formula,
 }) {
   final body = <String, dynamic>{
     'target_model': targetModel,
     'key': key.trim(),
     'label': label.trim(),
-    'field_type': fieldType.value,
-    'is_required': isRequired,
+    if (formula == null) 'field_type': fieldType.value,
+    'formula': ?formula?.trim(),
+    'is_required': isRequired && formula == null,
     'is_filterable': isFilterable,
     'display_order': displayOrder,
   };
-  if (fieldType == CustomFieldType.dropdown) {
+  if (formula == null && fieldType == CustomFieldType.dropdown) {
     body['options'] = _optionRows(options);
   }
   return body;
@@ -361,14 +425,16 @@ Map<String, dynamic> customFieldUpdatePayload({
   required bool isFilterable,
   required int displayOrder,
   required List<CustomFieldOption> options,
+  String? formula,
 }) {
   final body = <String, dynamic>{
     'label': label.trim(),
-    'is_required': isRequired,
+    'formula': ?formula?.trim(),
+    'is_required': isRequired && formula == null,
     'is_filterable': isFilterable,
     'display_order': displayOrder,
   };
-  if (fieldType == CustomFieldType.dropdown) {
+  if (formula == null && fieldType == CustomFieldType.dropdown) {
     body['options'] = _optionRows(options);
   }
   return body;

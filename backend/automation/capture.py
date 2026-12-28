@@ -27,6 +27,14 @@ logger = logging.getLogger(__name__)
 
 CREATED = "created"
 UPDATED = "updated"
+CUSTOMER_REPLIED = "customer_replied"
+AGENT_REPLIED = "agent_replied"
+# A click on a record's button (`automation.buttons`). Never captured from a save.
+BUTTON = "button"
+# A date field reaching a day (`engine.run_due`). Never captured from a save.
+DATE = "date"
+# A day of the week, or every day (`engine.run_due`). Never captured from a save.
+SCHEDULE = "schedule"
 
 _BUFFER_ATTR = "_automation_changes"
 _ACTIVE_ATTR = "_automation_active"
@@ -92,8 +100,12 @@ def _merge(buffer, change):
 
     A create absorbs the updates after it. Two updates keep the first old
     value and the last new one, and a field back where it started drops out.
+    Any other event stands apart from both, once per record.
     """
     key = (change.object_key, change.record_id)
+    if change.event not in (CREATED, UPDATED):
+        buffer.setdefault((*key, change.event), change)
+        return
     earlier = buffer.get(key)
     if earlier is None or change.event == CREATED:
         buffer[key] = change
@@ -125,6 +137,24 @@ def _record(change):
         _merge(request.__dict__.setdefault(_BUFFER_ATTR, {}), change)
         return
     transaction.on_commit(lambda: engine.process([change]), robust=True)
+
+
+def note_event(org_id, object_key, record_id, event) -> None:
+    """Capture `event` on a record, which no save of the record shows.
+
+    Held until the transaction commits, so work rolled back sets off nothing.
+    """
+    if _suppressed.get():
+        return
+
+    def capture():
+        try:
+            if has_active_rules(org_id, object_key):
+                _record(Change(org_id, object_key, record_id, event, {}))
+        except Exception:
+            logger.exception("Could not capture %s on %s", event, record_id)
+
+    transaction.on_commit(capture, robust=True)
 
 
 def _before_save(sender, instance, raw=False, **kwargs):

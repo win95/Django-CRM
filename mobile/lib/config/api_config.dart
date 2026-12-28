@@ -94,6 +94,12 @@ class ApiConfig {
   static String get magicLinkVerifyCode =>
       '$apiBaseUrl/auth/magic-link/verify-code/';
 
+  /// What deleting your account would do (GET), and asking for it (POST)
+  static String get accountDeletion => '$apiBaseUrl/auth/account-deletion/';
+
+  /// Take an account deletion back, with the token a sign-in answered with
+  static String get accountRestore => '$apiBaseUrl/auth/account-restore/';
+
   /// Refresh JWT token
   static String get refreshToken => '$apiBaseUrl/auth/refresh-token/';
 
@@ -398,6 +404,11 @@ class ApiConfig {
   static String get goalsLeaderboard =>
       '$apiBaseUrl/opportunities/goals/leaderboard/';
 
+  /// Sales expected by month, with one month split by person for an admin.
+  static String opportunitiesForecast([String? month]) =>
+      '$apiBaseUrl/opportunities/forecast/'
+      '${month == null ? '' : '?month=${Uri.encodeQueryComponent(month)}'}';
+
   /// Finished goal periods with what each one attained, newest first. Grouped
   /// by period and goal type, and narrowed server-side to the goals the caller
   /// may see, the same rule the list and the leaderboard use.
@@ -423,6 +434,11 @@ class ApiConfig {
   /// as `documentDownload`: authenticated fetch, never a storage URL.
   static String attachmentDownload(String id) =>
       '$apiBaseUrl/attachments/$id/download/';
+
+  /// Everything held about one person, as a ZIP. Admins only. [object] is
+  /// `contact` or `lead`.
+  static String personalData(String object, String id) =>
+      '$apiBaseUrl/${object}s/$id/personal-data/';
 
   // Custom objects. Keys and ids are checked here because they go into the
   // path; a malformed one throws instead of reaching another route.
@@ -498,6 +514,31 @@ class ApiConfig {
   static String get automationRules => '$apiBaseUrl/automation/rules/';
 
   static String get automationReorder => '${automationRules}reorder/';
+
+  static String get recycleBin => '$apiBaseUrl/recycle-bin/';
+
+  static String recycleBinEntry(String id) =>
+      '$recycleBin${_checked(_uuid, id, 'id')}/';
+
+  static String get scoringRules => '$apiBaseUrl/automation/scoring-rules/';
+
+  static String scoringRule(String id) =>
+      '$scoringRules${_checked(_uuid, id, 'id')}/';
+
+  static String get validationRules =>
+      '$apiBaseUrl/automation/validation-rules/';
+
+  static String validationRule(String id) =>
+      '$validationRules${_checked(_uuid, id, 'id')}/';
+
+  static String recordHistory(String object, String id) =>
+      '$apiBaseUrl/activities/history/${_checked(_objectKey, object, 'object')}/'
+      '${_checked(_uuid, id, 'id')}/';
+
+  static String get automationButtons => '$apiBaseUrl/automation/buttons/';
+
+  static String automationClick(String id) =>
+      '$automationButtons${_checked(_uuid, id, 'id')}/click/';
 
   static String automationRule(String id) =>
       '$automationRules${_checked(_uuid, id, 'id')}/';
@@ -617,9 +658,9 @@ class ApiConfig {
   /// Where the time went over a window: totals by agent, ticket, account or
   /// project.
   ///
-  /// `groupBy` is one of agent/ticket/account/project and `billable`, when
-  /// given, is
-  /// the string 'true' or 'false'; the API rejects anything else rather than
+  /// `groupBy` is one of agent/ticket/account/project, `billable`, when given,
+  /// is the string 'true' or 'false', and `project`, when given, narrows the
+  /// report to one project id; the API rejects anything else rather than
   /// guessing, so the caller passes what the picker chose and nothing else.
   ///
   /// The CSV export beside this endpoint is deliberately not wired up here.
@@ -630,12 +671,16 @@ class ApiConfig {
     required String end,
     required String groupBy,
     String? billable,
+    String? project,
   }) {
     final query = StringBuffer(
       'start=$start&end=$end&group_by=${Uri.encodeQueryComponent(groupBy)}',
     );
     if (billable != null) {
       query.write('&billable=${Uri.encodeQueryComponent(billable)}');
+    }
+    if (project != null) {
+      query.write('&project=${Uri.encodeQueryComponent(project)}');
     }
     return '$apiBaseUrl/time-entries/report/?$query';
   }
@@ -710,6 +755,10 @@ class ApiConfig {
   /// Sent; the server refuses a Paid or Cancelled invoice with a 400.
   static String invoiceSend(String id) => '$apiBaseUrl/invoices/$id/send/';
 
+  /// The invoice as a PDF, named `Invoice_<number>.pdf` by the server. A 503
+  /// means the server cannot render PDFs; its message says so.
+  static String invoicePdf(String id) => '$apiBaseUrl/invoices/$id/pdf/';
+
   /// Records a payment. Despite the name it takes a partial `amount`, and
   /// defaults to the whole outstanding balance when none is given. The server
   /// rejects an amount that is zero, negative, or above `amount_due`.
@@ -773,6 +822,23 @@ class ApiConfig {
 
   static String estimateSend(String id) =>
       '$apiBaseUrl/invoices/estimates/$id/send/';
+
+  static String estimateRequestApproval(String id) =>
+      '$apiBaseUrl/invoices/estimates/$id/request-approval/';
+
+  /// Requests to approve an estimate. Takes `state`, `mine` and `estimate`.
+  static String get estimateApprovals => '$apiBaseUrl/invoices/approvals/';
+
+  /// [action] is `approve`, `reject` or `cancel`.
+  static String estimateApprovalAction(String id, String action) =>
+      '$apiBaseUrl/invoices/approvals/$id/$action/';
+
+  /// Which estimates need approval. Any member reads; only an admin writes.
+  static String get estimateApprovalRules =>
+      '$apiBaseUrl/invoices/approval-rules/';
+
+  static String estimateApprovalRule(String id) =>
+      '$apiBaseUrl/invoices/approval-rules/$id/';
 
   /// Recurring billing schedules. Takes `is_active=true|false`.
   static String get recurringInvoices => '$apiBaseUrl/invoices/recurring/';
@@ -965,6 +1031,8 @@ class ApiConfig {
   /// `include_counts=false` unless you need `records_missing_value`: computing
   /// it costs a full scan of the org's records per definition.
   static String get customFieldDefinitions => '$apiBaseUrl/custom-fields/';
+  static String get formulaFields =>
+      '$apiBaseUrl/custom-fields/formula-fields/';
 
   /// Saved replies. GET lists the ones visible to the caller: every org macro
   /// plus their own personal ones, never anybody else's. `?active=true` for
@@ -1040,8 +1108,15 @@ class ApiConfig {
   /// Admin-only server-side, 403 for everyone else on both verbs.
   static String get orgUsers => '$apiBaseUrl/users/';
 
-  /// One person's role: PATCH `{"role": "ADMIN"|"USER"}`. Takes the USER id,
-  /// not the profile id.
+  /// The org's teams: GET lists them with their members, POST creates one from
+  /// `{"name", "users"}`. Admin-only server-side.
+  static String get orgTeams => '$apiBaseUrl/teams/';
+
+  /// One team: PATCH replaces its name and members (profile ids).
+  static String orgTeam(String id) => '$apiBaseUrl/teams/$id/';
+
+  /// One person's role: PATCH `{"role": "ADMIN"|"MANAGER"|"USER"}`. Takes
+  /// the USER id, not the profile id.
   static String orgUser(String userId) => '$apiBaseUrl/user/$userId/';
 
   /// Activate or deactivate: POST `{"status": "Active"|"Inactive"}`. Also the

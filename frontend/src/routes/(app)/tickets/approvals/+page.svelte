@@ -15,7 +15,7 @@
    *    makes a stuck approval invisible to the only person who might chase the
    *    approver, which is how the oldest one here reached twenty hours.
    */
-  import { enhance } from '$app/forms';
+  import { enhance } from '#lib/enhance.js';
   import PageHeader from '#lib/v2/components/PageHeader.svelte';
   import SectionTabs from '#lib/v2/components/SectionTabs.svelte';
   import StatCard from '#lib/v2/components/StatCard.svelte';
@@ -32,7 +32,7 @@
   let pending = $derived(data.approvals.filter((a: { state: string }) => a.state === 'pending'));
 
   /**
-   * The first row you can actually act on. Only that one gets the ember
+   * The first row you can actually act on. Only that one gets the accent
    * button: same rule as the Today queue, and for the same reason: a column
    * of identical orange buttons is a column with no emphasis in it, so the
    * colour stops meaning "start here". The rest are ordinary buttons and work
@@ -50,10 +50,15 @@
    * Only called for rows that are neither yours nor actionable. An own request
    * gets its own banner, so this never has to explain that case.
    */
+  function approverSentence(rule: { approvers: string[]; approver_role: string }) {
+    return [
+      rule.approver_role === 'MANAGER' ? 'the team’s manager' : 'any admin',
+      ...rule.approvers
+    ].join(' or ');
+  }
+
   function blockedReason(a: { rule: { approvers: string[]; approver_role: string } }) {
-    if (a.rule.approvers.length)
-      return `Only ${a.rule.approvers.join(' or ')} can clear this rule.`;
-    return `This rule is cleared by ${a.rule.approver_role.toLowerCase()}s, and you are not one.`;
+    return `This is cleared by ${approverSentence(a.rule)}.`;
   }
 </script>
 
@@ -111,24 +116,24 @@
           >
             <div class="v2-approval">
               <div style="flex:1;min-width:0">
-                <div class="v2-sub" style="font-size:11.5px;margin-bottom:3px">
+                <div class="v2-sub" style="font-size:var(--v2-text-xs);margin-bottom:3px">
                   {#if a.case.account}{a.case.account.name} ·
                   {/if}requested by {a.requested_by} · waiting
                   <span class="v2-num">{shortAge(a.created_at)}</span>
                 </div>
                 <a
                   href={resolve(`tickets/${a.case.id}`)}
-                  style="color:inherit;font-weight:600;font-size:14px;text-decoration:none"
+                  style="color:inherit;font-weight:600;font-size:var(--v2-fs);text-decoration:none;display:inline-block;padding:9px 0;margin:-7px 0"
                 >
                   {a.case.name}
                 </a>
                 <div style="display:flex;gap:6px;align-items:center;margin-top:7px;flex-wrap:wrap">
                   <Pill tone={PRIORITY_TONE[a.case.priority]}>{a.case.priority}</Pill>
-                  <span class="v2-sub" style="font-size:11.5px">{a.rule.name}</span>
+                  <span class="v2-sub" style="font-size:var(--v2-text-xs)">{a.rule.name}</span>
                 </div>
               </div>
 
-              <!-- The decision, in the row. Approve is the one ember control
+              <!-- The decision, in the row. Approve is the one accent control
                    on this page; reject is quiet, because the destructive
                    option should not be the eye-catching one. -->
               <div class="v2-approval-actions">
@@ -139,6 +144,7 @@
                       <!-- svelte-ignore a11y_autofocus -->
                       <input
                         name="reason"
+                        aria-label="Rejection reason"
                         placeholder="Reason (required)"
                         required
                         autofocus
@@ -187,7 +193,7 @@
                 style="display:flex;gap:9px;align-items:center;margin-top:12px;padding-top:11px;border-top:1px solid var(--v2-line-soft)"
               >
                 <TriangleAlert size={15} style="color:var(--v2-clay);flex:none" />
-                <span class="v2-sub" style="font-size:12px">
+                <span class="v2-sub" style="font-size:var(--v2-text-sm)">
                   You raised this request, so you cannot decide it yourself. Another approver must.
                   Withdraw it if it is no longer needed.
                 </span>
@@ -208,11 +214,11 @@
             <div style="flex:1;min-width:0">
               <a
                 href={resolve(`tickets/${a.case.id}`)}
-                style="color:inherit;font-size:13px;font-weight:550;text-decoration:none"
+                style="color:inherit;font-size:var(--v2-text-md);font-weight:550;text-decoration:none;display:inline-block;padding:9px 0;margin:-6px 0"
               >
                 {a.case.name}
               </a>
-              <div class="v2-sub" style="font-size:11.5px;margin-top:2px">
+              <div class="v2-sub" style="font-size:var(--v2-text-xs);margin-top:2px">
                 {a.state === 'cancelled'
                   ? `Withdrawn by ${a.requested_by}`
                   : `${APPROVAL_STATE_LABEL[a.state]} by ${a.approver} · ${relativeDays(a.decided_at)}`}
@@ -220,11 +226,17 @@
               <!-- A rejection always carries a reason: the endpoint returns
                    400 without one, so the column is never empty. -->
               {#if a.reason}
-                <div class="v2-sub" style="font-size:12px;margin-top:5px;white-space:normal">
+                <div
+                  class="v2-sub"
+                  style="font-size:var(--v2-text-sm);margin-top:5px;white-space:normal"
+                >
                   “{a.reason}”
                 </div>
               {:else if a.note}
-                <div class="v2-sub" style="font-size:12px;margin-top:5px;white-space:normal">
+                <div
+                  class="v2-sub"
+                  style="font-size:var(--v2-text-sm);margin-top:5px;white-space:normal"
+                >
                   “{a.note}”
                 </div>
               {/if}
@@ -241,7 +253,7 @@
         <div class="v2-setting">
           <div class="v2-setting-body">
             <b>{r.name}</b>
-            <span class="v2-sub" style="font-size:11.5px">
+            <span class="v2-sub" style="font-size:var(--v2-text-xs)">
               <!-- What the rule matches, in the order a person would say it.
                    A rule with no filters matches every close, which is worth
                    reading as a sentence rather than as three empty columns. -->
@@ -252,13 +264,13 @@
               ]
                 .filter(Boolean)
                 .join(' · ') || 'Every case'}
-              → cleared by {r.approvers.length
-                ? r.approvers.join(' or ')
-                : `any ${r.approver_role.toLowerCase()}`}
+              → cleared by {approverSentence(r)}
             </span>
           </div>
           {#if r.pending_count}
-            <span class="v2-sub v2-num" style="font-size:12px">{r.pending_count} waiting</span>
+            <span class="v2-sub v2-num" style="font-size:var(--v2-text-sm)">
+              {r.pending_count} waiting
+            </span>
           {/if}
           <Pill tone={r.is_active ? 'moss' : 'slate'}>{r.is_active ? 'Active' : 'Off'}</Pill>
           <ChevronRight size={15} style="color:var(--v2-slate);flex:none" />
@@ -266,13 +278,11 @@
       {/each}
     </div>
 
-    <!-- MANAGER is a valid approver_role on the model but not a valid
-         Profile.role, so a rule set to MANAGER currently matches nobody. Said
-         here rather than left for someone to discover via a stuck queue. -->
     {#if rules.some((r: { is_active: boolean; approver_role: string; approvers: string[] }) => r.is_active && r.approver_role === 'MANAGER' && !r.approvers.length)}
-      <p class="v2-sub" style="font-size:12px;margin-top:12px">
-        One active rule is cleared by managers, but this org has only admins and members. Nobody can
-        clear it. Name approvers on the rule, or set it to admin.
+      <p class="v2-sub" style="font-size:var(--v2-text-sm);margin-top:12px">
+        An active rule is cleared by managers alone, and a manager clears only the tickets of people
+        in their own teams. Name approvers too, or a ticket outside every manager’s team can be
+        closed by nobody.
       </p>
     {/if}
   </div>
@@ -300,24 +310,24 @@
   }
   .v2-reject-input {
     font: inherit;
-    font-size: 12.5px;
+    font-size: var(--v2-text-sm);
     padding: 5px 9px;
-    border: 1px solid var(--v2-line);
+    border: 1px solid var(--v2-control);
     border-radius: 6px;
-    background: var(--v2-bg);
+    background: var(--v2-paper);
     color: inherit;
     min-width: 160px;
   }
   .v2-approval-error {
     padding: 11px 14px;
     border: 1px solid var(--v2-rust);
-    border-radius: 8px;
+    border-radius: 6px;
     background: color-mix(in srgb, var(--v2-rust) 8%, transparent);
     color: var(--v2-rust);
-    font-size: 13px;
+    font-size: var(--v2-text-md);
   }
   .v2-approval-reason {
-    font-size: 11.5px;
+    font-size: var(--v2-text-xs);
     max-width: 230px;
     text-align: right;
   }
