@@ -1,5 +1,7 @@
 services:
+  # `unless-stopped`: back by themselves after a reboot, but not after `docker compose stop`.
   db:
+    restart: unless-stopped
     image: postgres:16-alpine
     env_file:
       - .env.docker
@@ -18,6 +20,7 @@ services:
       - "127.0.0.1:5432:5432"
 
   redis:
+    restart: unless-stopped
     image: redis:7-alpine
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
@@ -28,6 +31,7 @@ services:
       - "127.0.0.1:6379:6379"
 
   backend:
+    restart: unless-stopped
     build:
       context: .
       dockerfile: Dockerfile
@@ -50,6 +54,7 @@ services:
     command: /bin/bash /entrypoint.sh
 
   celery-worker:
+    restart: unless-stopped
     build:
       context: .
       dockerfile: Dockerfile
@@ -69,6 +74,7 @@ services:
     command: celery -A crm worker --loglevel=info
 
   celery-beat:
+    restart: unless-stopped
     build:
       context: .
       dockerfile: Dockerfile
@@ -88,6 +94,7 @@ services:
     command: celery -A crm beat --loglevel=info
 
   frontend:
+    restart: unless-stopped
     build:
       context: ./frontend
       dockerfile: Dockerfile
